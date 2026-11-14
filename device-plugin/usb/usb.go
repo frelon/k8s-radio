@@ -1,4 +1,4 @@
-package rtlsdr
+package usb
 
 import (
 	"bytes"
@@ -10,7 +10,7 @@ import (
 	"strconv"
 )
 
-type UsbDevice struct {
+type Device struct {
 	Serial    string
 	VendorID  string
 	ProductID string
@@ -18,17 +18,13 @@ type UsbDevice struct {
 	Dev       int
 }
 
-// supportedProducts is a map of supported products per vendor ID.
-var supportedProducts = map[string][]string{
-	// 0bda = RealTek, 2838 = RTL2838UHIDIR
-	"0bda": {"2838"},
-}
+type ProductMap map[string][]string
 
-func (d UsbDevice) DevicePath() string {
+func (d Device) DevicePath() string {
 	return fmt.Sprintf("/dev/bus/usb/%03d/%03d", d.Bus, d.Dev)
 }
 
-func ListUsbDevices(fsys fs.FS) ([]*UsbDevice, error) {
+func ListDevices(fsys fs.FS, supportedProducts ProductMap) ([]*Device, error) {
 	const devicesPath = "sys/bus/usb/devices"
 
 	entries, err := fs.ReadDir(fsys, devicesPath)
@@ -36,7 +32,7 @@ func ListUsbDevices(fsys fs.FS) ([]*UsbDevice, error) {
 		return nil, fmt.Errorf("failed reading '%s': %w", devicesPath, err)
 	}
 
-	devices := []*UsbDevice{}
+	devices := []*Device{}
 	for i := range entries {
 		// Check if it is a directory or symlink
 		if !entries[i].IsDir() && entries[i].Type()&fs.ModeSymlink == 0 {
@@ -51,7 +47,7 @@ func ListUsbDevices(fsys fs.FS) ([]*UsbDevice, error) {
 			continue
 		}
 
-		if !isSupportedProduct(dev.VendorID, dev.ProductID) {
+		if !isSupportedProduct(supportedProducts, dev.VendorID, dev.ProductID) {
 			continue
 		}
 
@@ -61,7 +57,7 @@ func ListUsbDevices(fsys fs.FS) ([]*UsbDevice, error) {
 	return devices, nil
 }
 
-func isSupportedProduct(vendorID, productID string) bool {
+func isSupportedProduct(supportedProducts ProductMap, vendorID, productID string) bool {
 	if prods, ok := supportedProducts[vendorID]; ok {
 		return slices.Contains(prods, productID)
 	}
@@ -69,7 +65,7 @@ func isSupportedProduct(vendorID, productID string) bool {
 	return false
 }
 
-func ReadUsbDevice(fsys fs.FS, dir string) (*UsbDevice, error) {
+func ReadUsbDevice(fsys fs.FS, dir string) (*Device, error) {
 	vendorID, err := fs.ReadFile(fsys, filepath.Join(dir, "idVendor"))
 	if err != nil {
 		return nil, fmt.Errorf("failed reading '%s/idVendor': %w", dir, err)
@@ -105,7 +101,7 @@ func ReadUsbDevice(fsys fs.FS, dir string) (*UsbDevice, error) {
 		return nil, fmt.Errorf("failed reading '%s/serial': %w", dir, err)
 	}
 
-	return &UsbDevice{
+	return &Device{
 		VendorID:  string(bytes.TrimSuffix(vendorID, []byte("\n"))),
 		ProductID: string(bytes.TrimSuffix(productID, []byte("\n"))),
 		Bus:       bus,

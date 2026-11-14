@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 
+	"github.com/frelon/k8s-radio/device-plugin/usb"
 	"github.com/kubevirt/device-plugin-manager/pkg/dpm"
 	pluginapi "k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 )
@@ -13,10 +14,16 @@ const (
 	ResourceName = "rtl-sdr"
 )
 
+// supportedProducts is a map of supported products per vendor ID.
+var supportedProducts = usb.ProductMap{
+	// 0bda = RealTek, 2838 = RTL2838UHIDIR
+	"0bda": {"2838"},
+}
+
 type Plugin struct {
 	pluginapi.UnimplementedDevicePluginServer
 
-	devices   map[string]*UsbDevice
+	devices   map[string]*usb.Device
 	heartbeat chan bool
 	fsys      fs.FS
 }
@@ -27,7 +34,7 @@ func NewPlugin(heartbeat chan bool, fsys fs.FS) *Plugin {
 	return &Plugin{
 		heartbeat: heartbeat,
 		fsys:      fsys,
-		devices:   make(map[string]*UsbDevice),
+		devices:   make(map[string]*usb.Device),
 	}
 }
 
@@ -40,7 +47,7 @@ func (p *Plugin) PreStartContainer(ctx context.Context, r *pluginapi.PreStartCon
 }
 
 func (p *Plugin) UpdateDevices() ([]*pluginapi.Device, error) {
-	connectedDevs, err := ListUsbDevices(p.fsys)
+	connectedDevs, err := usb.ListDevices(p.fsys, supportedProducts)
 	if err != nil {
 		slog.Info("Error listing devices", slog.Any("error", err))
 		return nil, err
@@ -48,7 +55,7 @@ func (p *Plugin) UpdateDevices() ([]*pluginapi.Device, error) {
 
 	slog.Info("Found devices", "len", len(connectedDevs))
 
-	connectedDevsBySerial := map[string]*UsbDevice{}
+	connectedDevsBySerial := map[string]*usb.Device{}
 	for i := range connectedDevs {
 		connectedDevsBySerial[connectedDevs[i].Serial] = connectedDevs[i]
 		p.devices[connectedDevs[i].Serial] = connectedDevs[i]

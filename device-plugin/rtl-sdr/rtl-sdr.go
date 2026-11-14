@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"os"
 
 	"github.com/frelon/k8s-radio/device-plugin/usb"
 	"github.com/kubevirt/device-plugin-manager/pkg/dpm"
@@ -15,10 +16,16 @@ const (
 )
 
 // supportedProducts is a map of supported products per vendor ID.
-var supportedProducts = usb.ProductMap{
-	// 0bda = RealTek, 2838 = RTL2838UHIDIR
-	"0bda": {"2838"},
-}
+var (
+	supportedProducts = usb.ProductMap{
+		// 0bda = RealTek, 2838 = RTL2838UHIDIR
+		"0bda": {"2838"},
+	}
+
+	_ dpm.PluginInterface = (*Plugin)(nil)
+
+	logger = slog.New(slog.NewTextHandler(os.Stderr, nil)).With("plugin", ResourceName)
+)
 
 type Plugin struct {
 	pluginapi.UnimplementedDevicePluginServer
@@ -27,8 +34,6 @@ type Plugin struct {
 	heartbeat chan bool
 	fsys      fs.FS
 }
-
-var _ dpm.PluginInterface = (*Plugin)(nil)
 
 func NewPlugin(heartbeat chan bool, fsys fs.FS) *Plugin {
 	return &Plugin{
@@ -49,11 +54,11 @@ func (p *Plugin) PreStartContainer(ctx context.Context, r *pluginapi.PreStartCon
 func (p *Plugin) UpdateDevices() ([]*pluginapi.Device, error) {
 	connectedDevs, err := usb.ListDevices(p.fsys, supportedProducts)
 	if err != nil {
-		slog.Info("Error listing devices", slog.Any("error", err))
+		logger.Info("Error listing devices", slog.Any("error", err))
 		return nil, err
 	}
 
-	slog.Info("Found devices", "len", len(connectedDevs))
+	logger.Info("Found devices", "len", len(connectedDevs))
 
 	connectedDevsBySerial := map[string]*usb.Device{}
 	for i := range connectedDevs {
@@ -82,28 +87,28 @@ func (p *Plugin) UpdateDevices() ([]*pluginapi.Device, error) {
 func (p *Plugin) ListAndWatch(e *pluginapi.Empty, s pluginapi.DevicePlugin_ListAndWatchServer) error {
 	devs, err := p.UpdateDevices()
 	if err != nil {
-		slog.Error("Error listing devices", slog.Any("error", err))
+		logger.Error("Error listing devices", slog.Any("error", err))
 	}
 
 	err = s.Send(&pluginapi.ListAndWatchResponse{Devices: devs})
 	if err != nil {
-		slog.Error("Error sending initial response", slog.Any("error", err))
+		logger.Error("Error sending initial response", slog.Any("error", err))
 	}
 
-	slog.Info("Waiting for updates...")
+	logger.Info("Waiting for updates...")
 
 	for range p.heartbeat {
 		devs, err = p.UpdateDevices()
 		if err != nil {
-			slog.Error("Error reading devices", slog.Any("error", err))
+			logger.Error("Error reading devices", slog.Any("error", err))
 			continue
 		}
 
-		slog.Info("Devices updated", slog.Int("len", len(devs)))
+		logger.Info("Devices updated", slog.Int("len", len(devs)))
 
 		err = s.Send(&pluginapi.ListAndWatchResponse{Devices: devs})
 		if err != nil {
-			slog.Error("Error sending response", slog.Any("error", err))
+			logger.Error("Error sending response", slog.Any("error", err))
 			continue
 		}
 	}
@@ -128,7 +133,7 @@ func (p *Plugin) Allocate(ctx context.Context, r *pluginapi.AllocateRequest) (*p
 		car.Devices = append(car.Devices, dev)
 
 		for _, id := range req.DevicesIds {
-			slog.Info("Allocating device", slog.String("ID", id))
+			logger.Info("Allocating device", slog.String("ID", id))
 
 			dev.HostPath = p.devices[id].DevicePath()
 			dev.ContainerPath = p.devices[id].DevicePath()

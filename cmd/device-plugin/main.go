@@ -8,6 +8,7 @@ import (
 
 	"github.com/kubevirt/device-plugin-manager/pkg/dpm"
 
+	"github.com/frelon/k8s-radio/device-plugin/hackrf"
 	rtlsdr "github.com/frelon/k8s-radio/device-plugin/rtl-sdr"
 )
 
@@ -34,6 +35,10 @@ func (l *RadioDeviceLister) Discover(pluginListCh chan dpm.PluginNameList) {
 func (l *RadioDeviceLister) NewPlugin(resourceLastName string) dpm.PluginInterface {
 	if resourceLastName == rtlsdr.ResourceName {
 		return rtlsdr.NewPlugin(l.Heartbeat, os.DirFS("/"))
+	}
+
+	if resourceLastName == hackrf.ResourceName {
+		return hackrf.NewPlugin(l.Heartbeat, os.DirFS("/"))
 	}
 
 	slog.Error("Unknown resource", "name", resourceLastName)
@@ -63,7 +68,10 @@ func main() {
 	manager := dpm.NewManager(&l)
 
 	go func() {
-		l.ResUpdateChan <- []string{rtlsdr.ResourceName}
+		l.ResUpdateChan <- []string{
+			rtlsdr.ResourceName,
+			hackrf.ResourceName,
+		}
 	}()
 
 	manager.Run()

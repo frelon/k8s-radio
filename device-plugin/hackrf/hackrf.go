@@ -35,8 +35,6 @@ type Plugin struct {
 	fsys      fs.FS
 }
 
-var ()
-
 func NewPlugin(heartbeat chan bool, fsys fs.FS) *Plugin {
 	return &Plugin{
 		heartbeat: heartbeat,

@@ -1,0 +1,12 @@
+FROM registry.opensuse.org/opensuse/tumbleweed:latest AS build
+
+RUN mkdir /sysroot && \
+    zypper --gpg-auto-import-keys --installroot /sysroot refresh && \
+    zypper --non-interactive --installroot /sysroot install -y bash hackrf socat
+
+FROM scratch AS final
+COPY --from=build /sysroot /
+COPY --chmod=0755 hack/hackrf-receiver /usr/local/bin/hackrf-receiver
+
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/hackrf-receiver"]

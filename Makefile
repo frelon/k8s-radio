@@ -3,6 +3,7 @@
 IMG ?= controller:dev
 DP_IMG ?= device-plugin:dev
 RTLSDR_IMG ?= rtl-sdr:dev
+HACKRF_IMG ?= hackrf:dev
 YEAR ?= $(shell date +%Y)
 
 KIND_NAME ?= kind-radio
@@ -124,12 +125,14 @@ docker-build: ## Build docker image with the manager.
 	$(CONTAINER_TOOL) build --load -t ${IMG} .
 	$(CONTAINER_TOOL) build --load -t ${DP_IMG} -f Dockerfile.device-plugin .
 	$(CONTAINER_TOOL) build --load -t ${RTLSDR_IMG} -f Dockerfile.rtl-sdr .
+	$(CONTAINER_TOOL) build --load -t ${HACKRF_IMG} -f Dockerfile.hackrf .
 
 .PHONY: docker-push
 docker-push: ## Push docker image with the manager.
 	$(CONTAINER_TOOL) push ${IMG}
 	$(CONTAINER_TOOL) push ${DP_IMG}
 	$(CONTAINER_TOOL) push ${RTLSDR_IMG}
+	$(CONTAINER_TOOL) push ${HACKRF_IMG}
 
 # PLATFORMS defines the target platforms for the manager image be built to provide support to multiple
 # architectures. (i.e. make docker-buildx IMG=myregistry/mypoperator:0.0.1). To use this option you need to:
@@ -145,6 +148,7 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${IMG} -f Dockerfile .
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${DP_IMG} -f Dockerfile.device-plugin .
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${RTLSDR_IMG} -f Dockerfile.rtl-sdr .
+	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${HACKRF_IMG} -f Dockerfile.hackrf .
 	- $(CONTAINER_TOOL) buildx rm project-v3-builder
 
 ##@ Deployment
@@ -170,10 +174,12 @@ cluster-load: docker-build ## Load images into kind cluster.
 	$(KIND) load docker-image ${IMG} --name=$(KIND_NAME)
 	$(KIND) load docker-image ${DP_IMG} --name=$(KIND_NAME)
 	$(KIND) load docker-image ${RTLSDR_IMG} --name=$(KIND_NAME)
+	$(KIND) load docker-image ${HACKRF_IMG} --name=$(KIND_NAME)
 
 .PHONY: deploy
 deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
 	@echo "RTLSDR_IMG=${RTLSDR_IMG}" > config/manager/.env
+	@echo "HACKRF_IMG=${HACKRF_IMG}" >> config/manager/.env
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	cd config/device-plugin && $(KUSTOMIZE) edit set image device-plugin=${DP_IMG}
 	$(KUSTOMIZE) build config/default | $(KUBECTL) apply -f -

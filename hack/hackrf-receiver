@@ -1,0 +1,63 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    echo "Usage: hackrf-receiver --frequency HZ [--sample-rate HZ] [--port PORT]"
+}
+
+frequency=""
+sample_rate="10000000"
+port="1234"
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --frequency|--sample-rate|--port)
+            if [ "$#" -lt 2 ]; then
+                echo "Missing value for $1" >&2
+                usage >&2
+                exit 2
+            fi
+
+            case "$1" in
+                --frequency) frequency="$2" ;;
+                --sample-rate) sample_rate="$2" ;;
+                --port) port="$2" ;;
+            esac
+            shift 2
+            ;;
+        --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+for value in "$frequency" "$sample_rate" "$port"; do
+    case "$value" in
+        ""|*[!0-9]*)
+            echo "Frequency, sample rate, and port must be positive integers" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ "$frequency" -eq 0 ] || [ "$sample_rate" -eq 0 ]; then
+    echo "Frequency and sample rate must be greater than zero" >&2
+    exit 2
+fi
+
+if [ "$port" -eq 0 ] || [ "$port" -gt 65535 ]; then
+    echo "Port must be between 1 and 65535" >&2
+    exit 2
+fi
+
+# A single client owns the exclusive receiver. When it disconnects, the
+# container exits so Kubernetes can restart the stream cleanly.
+exec socat \
+    "TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr" \
+    "EXEC:hackrf_transfer -r - -f ${frequency} -s ${sample_rate}"

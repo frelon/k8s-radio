@@ -5,8 +5,21 @@ metadata:
   name: manager-role
 rules:
 - apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - radio.frelon.se
   resources:
+  - hackrfreceivers
   - rtlsdrreceivers
   verbs:
   - create
@@ -19,23 +32,16 @@ rules:
 - apiGroups:
   - radio.frelon.se
   resources:
+  - hackrfreceivers/finalizers
   - rtlsdrreceivers/finalizers
   verbs:
   - update
 - apiGroups:
   - radio.frelon.se
   resources:
+  - hackrfreceivers/status
   - rtlsdrreceivers/status
   verbs:
   - get
   - patch
   - update
-- apiGroups:
-  - ""
-  resources:
-  - pods
-  verbs:
-  - create
-  - get
-  - list
-  - watch

@@ -3,6 +3,7 @@
 # It should be run by config/default
 resources:
 - bases/radio.frelon.se_rtlsdrreceivers.yaml
+- bases/radio.frelon.se_hackrfreceivers.yaml
 #+kubebuilder:scaffold:crdkustomizeresource
 
 patches:

@@ -50,7 +50,7 @@ spec:
     protocol: TCP
 ```
 
-`frequency` is required. `sampleRate` defaults to 10 MHz, and the receiver listens on TCP port 1234 when `port` is omitted. Set `HACKRF_IMG` to override the default `hackrf:dev` streaming image.
+`frequency` is required. `sampleRate` defaults to 10 MHz, and the receiver listens on TCP port 1234 when `port` is omitted. The runtime defaults to 32 dB LNA gain and 20 dB VGA gain. Set `HACKRF_IMG` to override the default `hackrf:dev` streaming image.
 
 **Deploy the Manager to the cluster with the image specified by `IMG`:**
 

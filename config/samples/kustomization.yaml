@@ -1,4 +1,5 @@
 ## Append samples of your project ##
 resources:
 - radio_v1beta1_rtlsdrreceiver.yaml
+- radio_v1beta1_hackrfreceiver.yaml
 #+kubebuilder:scaffold:manifestskustomizesamples

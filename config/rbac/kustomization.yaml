@@ -9,3 +9,10 @@ resources:
 - role_binding.yaml
 - leader_election_role.yaml
 - leader_election_role_binding.yaml
+# For each CRD, "Admin", "Editor" and "Viewer" roles are scaffolded by
+# default, aiding admins in cluster management. Those roles are
+# not used by the k8s-radio itself. You can comment the following lines
+# if you do not want those helpers be installed with your Project.
+- hackrfreceiver_admin_role.yaml
+- hackrfreceiver_editor_role.yaml
+- hackrfreceiver_viewer_role.yaml

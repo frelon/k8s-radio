@@ -1,4 +1,4 @@
-package rtlsdr
+package usb
 
 import (
 	"testing"
@@ -34,7 +34,13 @@ var _ = Describe("USB", func() {
 			},
 		}
 
-		b, err := ListUsbDevices(fsys)
+		// supportedProducts is a map of supported products per vendor ID.
+		products := ProductMap{
+			// 0bda = RealTek, 2838 = RTL2838UHIDIR
+			"0bda": {"2838"},
+		}
+
+		b, err := ListDevices(fsys, products)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(b).ToNot(BeEmpty())
 		Expect(b).To(HaveLen(1))

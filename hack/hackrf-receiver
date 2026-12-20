@@ -1,0 +1,77 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    echo "Usage: hackrf-receiver --frequency HZ [--sample-rate HZ] [--port PORT] [--lna-gain DB] [--vga-gain DB]"
+}
+
+frequency=""
+sample_rate="10000000"
+port="1234"
+lna_gain="32"
+vga_gain="20"
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --frequency|--sample-rate|--port|--lna-gain|--vga-gain)
+            if [ "$#" -lt 2 ]; then
+                echo "Missing value for $1" >&2
+                usage >&2
+                exit 2
+            fi
+
+            case "$1" in
+                --frequency) frequency="$2" ;;
+                --sample-rate) sample_rate="$2" ;;
+                --port) port="$2" ;;
+                --lna-gain) lna_gain="$2" ;;
+                --vga-gain) vga_gain="$2" ;;
+            esac
+            shift 2
+            ;;
+        --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+for value in "$frequency" "$sample_rate" "$port" "$lna_gain" "$vga_gain"; do
+    case "$value" in
+        ""|*[!0-9]*)
+            echo "Frequency, sample rate, port, and gains must be non-negative integers" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ "$frequency" -eq 0 ] || [ "$sample_rate" -eq 0 ]; then
+    echo "Frequency and sample rate must be greater than zero" >&2
+    exit 2
+fi
+
+if [ "$port" -eq 0 ] || [ "$port" -gt 65535 ]; then
+    echo "Port must be between 1 and 65535" >&2
+    exit 2
+fi
+
+if [ "$lna_gain" -gt 40 ] || [ "$((lna_gain % 8))" -ne 0 ]; then
+    echo "LNA gain must be between 0 and 40 dB in 8 dB steps" >&2
+    exit 2
+fi
+
+if [ "$vga_gain" -gt 62 ] || [ "$((vga_gain % 2))" -ne 0 ]; then
+    echo "VGA gain must be between 0 and 62 dB in 2 dB steps" >&2
+    exit 2
+fi
+
+# A single client owns the exclusive receiver. When it disconnects, the
+# container exits so Kubernetes can restart the stream cleanly.
+exec socat \
+    "TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr" \
+    "EXEC:hackrf_transfer -r - -f ${frequency} -s ${sample_rate} -l ${lna_gain} -g ${vga_gain}"

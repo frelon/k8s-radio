@@ -9,3 +9,6 @@ nodes:
   - containerPort: 1234
     hostPort: 1234
     protocol: TCP
+  - containerPort: 1235
+    hostPort: 1235
+    protocol: TCP

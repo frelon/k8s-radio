@@ -41,6 +41,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(GroupVersion,
 		&RtlSdrReceiver{},
 		&RtlSdrReceiverList{},
+		&HackRFReceiver{},
+		&HackRFReceiverList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

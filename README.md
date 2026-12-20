@@ -9,7 +9,7 @@ This will:
 - Spin up a kind cluster
 - Build the container images
 - Load the images into the kind cluster
-- Deploy the manager, device-plugin and sample RtlSdrReceiver
+- Deploy the manager, device-plugin and sample receivers
 
 ```
 make cluster
@@ -33,6 +33,24 @@ spec:
     hostPort: 1234
     protocol: TCP
 ```
+
+A sample `HackRFReceiver` tunes a HackRF One to 100 MHz at 2 MS/s and exposes its receive-only I/Q stream on host-port 1235. The controller requests one `frelon.se/hackrf` device, allowing the HackRF device-plugin to allocate the USB device to the streaming Pod.
+
+```yml
+apiVersion: radio.frelon.se/v1beta1
+kind: HackRFReceiver
+metadata:
+  name: hackrfreceiver-sample
+spec:
+  frequency: "100M"
+  sampleRate: "2M"
+  port:
+    containerPort: 1235
+    hostPort: 1235
+    protocol: TCP
+```
+
+`frequency` is required. `sampleRate` defaults to 10 MHz, and the receiver listens on TCP port 1234 when `port` is omitted. The runtime defaults to 32 dB LNA gain and 20 dB VGA gain. Set `HACKRF_IMG` to override the default `hackrf:dev` streaming image.
 
 **Deploy the Manager to the cluster with the image specified by `IMG`:**
 

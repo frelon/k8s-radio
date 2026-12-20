@@ -8,5 +8,5 @@ FROM scratch AS final
 COPY --from=build /sysroot /
 COPY --chmod=0755 hack/hackrf-receiver /usr/local/bin/hackrf-receiver
 
-USER 65532:65532
+USER 0:0
 ENTRYPOINT ["/usr/local/bin/hackrf-receiver"]

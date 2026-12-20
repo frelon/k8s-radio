@@ -104,10 +104,14 @@ var _ = Describe("HackRFReceiver controller", func() {
 		Expect(ok).To(BeFalse())
 
 		Expect(container.SecurityContext).NotTo(BeNil())
-		Expect(container.SecurityContext.RunAsNonRoot).NotTo(BeNil())
-		Expect(*container.SecurityContext.RunAsNonRoot).To(BeTrue())
+		Expect(container.SecurityContext.RunAsUser).NotTo(BeNil())
+		Expect(*container.SecurityContext.RunAsUser).To(Equal(int64(0)))
 		Expect(container.SecurityContext.ReadOnlyRootFilesystem).NotTo(BeNil())
 		Expect(*container.SecurityContext.ReadOnlyRootFilesystem).To(BeTrue())
+		Expect(container.SecurityContext.AllowPrivilegeEscalation).NotTo(BeNil())
+		Expect(*container.SecurityContext.AllowPrivilegeEscalation).To(BeFalse())
+		Expect(container.SecurityContext.Capabilities).NotTo(BeNil())
+		Expect(container.SecurityContext.Capabilities.Drop).To(Equal([]corev1.Capability{"ALL"}))
 
 		owner := metav1.GetControllerOf(pod)
 		Expect(owner).NotTo(BeNil())

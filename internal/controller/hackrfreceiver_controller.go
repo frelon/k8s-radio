@@ -126,9 +126,9 @@ func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFR
 		image = HackRFDefaultImage
 	}
 
-	runAsNonRoot := true
 	readOnlyRootFilesystem := true
-	userID := int64(65532)
+	allowPrivilegeEscalation := false
+	userID := int64(0)
 
 	pod := &corev1.Pod{
 		Spec: corev1.PodSpec{
@@ -149,9 +149,14 @@ func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFR
 						},
 					},
 					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:           &runAsNonRoot,
-						ReadOnlyRootFilesystem: &readOnlyRootFilesystem,
-						RunAsUser:              &userID,
+						// USB device nodes are root-owned. UID 0 can use the owner
+						// read/write bits without any additional capabilities.
+						RunAsUser:                &userID,
+						ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
+						AllowPrivilegeEscalation: &allowPrivilegeEscalation,
+						Capabilities: &corev1.Capabilities{
+							Drop: []corev1.Capability{"ALL"},
+						},
 					},
 				},
 			},

@@ -1,0 +1,8 @@
+resources:
+- issuer.yaml
+- certificate-webhook.yaml
+# NOTE: certificate-metrics.yaml is excluded. This project serves metrics with
+# controller-runtime's built-in self-signed certificates instead of cert-manager.
+
+configurations:
+- kustomizeconfig.yaml

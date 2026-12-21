@@ -1,0 +1,17 @@
+apiVersion: radio.frelon.se/v1beta1
+kind: HackRFTransmitter
+metadata:
+  labels:
+    app.kubernetes.io/name: k8s-radio
+    app.kubernetes.io/managed-by: kustomize
+  name: hackrftransmitter-sample
+spec:
+  frequency: "100M"
+  sampleRate: "2M"
+  txGain: "0"
+  source:
+    stream:
+      port:
+        containerPort: 1234
+        hostPort: 1234
+        protocol: TCP

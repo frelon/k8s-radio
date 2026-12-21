@@ -70,8 +70,13 @@ spec:
         - /manager
         args:
         - --leader-elect
+        - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
         image: controller:latest
         name: manager
+        ports:
+        - containerPort: 9443
+          name: webhook-server
+          protocol: TCP
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -94,6 +99,10 @@ spec:
         envFrom:
         - configMapRef:
             name: manager-config
+        volumeMounts:
+        - mountPath: /tmp/k8s-webhook-server/serving-certs
+          name: webhook-certs
+          readOnly: true
         resources:
           limits:
             cpu: 500m
@@ -103,3 +112,7 @@ spec:
             memory: 64Mi
       serviceAccountName: controller-manager
       terminationGracePeriodSeconds: 10
+      volumes:
+      - name: webhook-certs
+        secret:
+          secretName: webhook-server-cert

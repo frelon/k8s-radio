@@ -13,6 +13,11 @@ resources:
 # default, aiding admins in cluster management. Those roles are
 # not used by the k8s-radio itself. You can comment the following lines
 # if you do not want those helpers be installed with your Project.
+- hackrftransmitter_admin_role.yaml
+- hackrftransmitter_editor_role.yaml
+- hackrftransmitter_viewer_role.yaml
 - hackrfreceiver_admin_role.yaml
 - hackrfreceiver_editor_role.yaml
 - hackrfreceiver_viewer_role.yaml
+
+

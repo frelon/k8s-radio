@@ -22,6 +22,7 @@ import (
 
 	radiov1beta1 "github.com/frelon/k8s-radio/api/v1beta1"
 	"github.com/frelon/k8s-radio/internal/controller"
+	webhookv1beta1 "github.com/frelon/k8s-radio/internal/webhook/v1beta1"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -178,6 +179,21 @@ func main() {
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "hackrfreceiver")
 		os.Exit(1)
+	}
+	if err := (&controller.HackRFTransmitterReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+		Image:  os.Getenv("HACKRF_IMG"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "hackrftransmitter")
+		os.Exit(1)
+	}
+	// nolint:goconst
+	if os.Getenv("ENABLE_WEBHOOKS") != "false" {
+		if err := webhookv1beta1.SetupHackRFTransmitterWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "HackRFTransmitter")
+			os.Exit(1)
+		}
 	}
 	// +kubebuilder:scaffold:builder
 

@@ -166,6 +166,7 @@ func main() {
 	if err := (&controller.RtlSdrReceiverReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
+		Image:  os.Getenv("RTLSDR_IMG"),
 	}).SetupWithManager(context.Background(), mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "rtlsdrreceiver")
 		os.Exit(1)

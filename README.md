@@ -18,7 +18,7 @@ make cluster-load
 make deploy
 ```
 
-A sample RtlSdrReceiver that will tune to 101.9Mhz and expose the I/Q stream on the host-port 1234.
+A sample RtlSdrReceiver that will tune to 101.9Mhz and expose the I/Q stream on the host-port 1234. Set `RTLSDR_IMG` to override the default `rtl-sdr:dev` streaming image.
 
 ```yml
 apiVersion: radio.frelon.se/v1beta1

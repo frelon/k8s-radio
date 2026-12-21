@@ -2,6 +2,8 @@ module github.com/frelon/k8s-radio
 
 go 1.27.2
 
+toolchain go1.27.5
+
 require (
 	github.com/kubevirt/device-plugin-manager v1.19.5
 	github.com/onsi/ginkgo/v2 v2.37.0

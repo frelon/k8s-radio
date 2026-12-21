@@ -80,7 +80,9 @@ func (r *RtlSdrReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 
 		logger.Info("Pod not found, creating it...")
 
-		err = r.createPod(ctx, receiver)
+		// createPod fills the Pod object with the API server response, so it
+		// can be referenced in the status without reading from the cache.
+		err = r.createPod(ctx, receiver, pod)
 		if err != nil {
 			return reconcile.Result{}, err
 		}
@@ -91,6 +93,9 @@ func (r *RtlSdrReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 			receiver.Status.State = radiov1beta1.StateRunning
 		case corev1.PodFailed:
 			receiver.Status.State = radiov1beta1.StateFailed
+		default:
+			// A Pending Pod is created but not streaming yet.
+			receiver.Status.State = radiov1beta1.StateWaiting
 		}
 	}
 
@@ -111,9 +116,7 @@ func (r *RtlSdrReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	return reconcile.Result{}, nil
 }
 
-func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radiov1beta1.RtlSdrReceiver) error {
-	pod := &corev1.Pod{}
-
+func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radiov1beta1.RtlSdrReceiver, pod *corev1.Pod) error {
 	args := []string{"-a", "0.0.0.0"}
 	if receiver.Spec.Frequency != nil {
 		args = append(args, "-f", receiver.Spec.Frequency.String())
@@ -131,13 +134,18 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 	t := true
 	userID := int64(65532)
 
+	image := r.Image
+	if image == "" {
+		image = RtlSdrDefaultImage
+	}
+
 	pod.Name = receiver.Name
 	pod.Namespace = receiver.Namespace
 	pod.Spec = corev1.PodSpec{
 		Containers: []corev1.Container{
 			{
 				Name:    "receiver",
-				Image:   r.Image,
+				Image:   image,
 				Command: []string{"/bin/rtl_tcp"},
 				Args:    args,
 				Ports:   ports,

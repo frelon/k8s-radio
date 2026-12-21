@@ -21,6 +21,12 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 		ReceiverName      = "test-receiver"
 		ReceiverNamespace = "default"
 
+		receiverAPIVersion = "radio.frelon.se/v1"
+		receiverKind       = "RtlSdrReceiver"
+
+		DefaultImageReceiverName = "test-receiver-default-image"
+		PendingReceiverName      = "test-receiver-pending"
+
 		timeout  = time.Second * 10
 		duration = time.Second * 10
 		interval = time.Millisecond * 250
@@ -40,8 +46,8 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 			port := int32(1212)
 
 			recv := &radiov1.RtlSdrReceiver{
-				APIVersion: "radio.frelon.se/v1",
-				Kind:       "RtlSdrReceiver",
+				APIVersion: receiverAPIVersion,
+				Kind:       receiverKind,
 				Name:       ReceiverName,
 				Namespace:  ReceiverNamespace,
 				Spec: radiov1.RtlSdrReceiverSpec{
@@ -98,6 +104,93 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 
 			// 	return createdReceiver.Status.Pod.Name, nil
 			// }, timeout, interval).Should(Equal(ReceiverName))
+		})
+	})
+
+	Context("When creating the RtlSdrReceiver Pod", func() {
+		It("Should use the default image when no image is configured", func(ctx SpecContext) {
+			By("By creating a new RtlSdrReceiver")
+
+			recv := &radiov1.RtlSdrReceiver{
+				APIVersion: receiverAPIVersion,
+				Kind:       receiverKind,
+				Name:       DefaultImageReceiverName,
+				Namespace:  ReceiverNamespace,
+				Spec: radiov1.RtlSdrReceiverSpec{
+					Version: radiov1.V3,
+				},
+			}
+			Expect(k8sClient.Create(ctx, recv)).Should(Succeed())
+
+			receiverLookupKey := types.NamespacedName{Name: DefaultImageReceiverName, Namespace: ReceiverNamespace}
+
+			By("By running the reconciler without a configured image")
+			reconciler := RtlSdrReceiverReconciler{
+				Client: k8sClient,
+				Scheme: scheme,
+			}
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: receiverLookupKey})
+			Expect(err).To(Succeed())
+
+			By("By checking that the Pod uses the default image")
+			pod := &corev1.Pod{}
+			Expect(k8sClient.Get(ctx, receiverLookupKey, pod)).Should(Succeed())
+			Expect(pod.Spec.Containers).To(HaveLen(1))
+			Expect(pod.Spec.Containers[0].Image).Should(Equal(RtlSdrDefaultImage))
+
+			By("By checking that the receiver status references the Pod")
+			createdReceiver := &radiov1.RtlSdrReceiver{}
+			Expect(k8sClient.Get(ctx, receiverLookupKey, createdReceiver)).Should(Succeed())
+			Expect(createdReceiver.Status.Pod).ShouldNot(BeNil())
+			Expect(createdReceiver.Status.Pod.Name).Should(Equal(DefaultImageReceiverName))
+			Expect(createdReceiver.Status.Pod.UID).ShouldNot(BeEmpty())
+		})
+
+		It("Should write a valid state when the Pod already exists and is pending", func(ctx SpecContext) {
+			By("By creating a new RtlSdrReceiver")
+
+			recv := &radiov1.RtlSdrReceiver{
+				APIVersion: receiverAPIVersion,
+				Kind:       receiverKind,
+				Name:       PendingReceiverName,
+				Namespace:  ReceiverNamespace,
+				Spec: radiov1.RtlSdrReceiverSpec{
+					Version: radiov1.V3,
+				},
+			}
+			Expect(k8sClient.Create(ctx, recv)).Should(Succeed())
+
+			receiverLookupKey := types.NamespacedName{Name: PendingReceiverName, Namespace: ReceiverNamespace}
+
+			By("By creating a pending Pod before the reconciler runs")
+			pod := &corev1.Pod{
+				Name:      PendingReceiverName,
+				Namespace: ReceiverNamespace,
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{
+						{
+							Name:  "receiver",
+							Image: RtlSdrDefaultImage,
+						},
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, pod)).Should(Succeed())
+			pod.Status.Phase = corev1.PodPending
+			Expect(k8sClient.Status().Update(ctx, pod)).Should(Succeed())
+
+			By("By running the reconciler without a configured image")
+			reconciler := RtlSdrReceiverReconciler{
+				Client: k8sClient,
+				Scheme: scheme,
+			}
+			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: receiverLookupKey})
+			Expect(err).To(Succeed())
+
+			By("By checking that the receiver state is Waiting")
+			createdReceiver := &radiov1.RtlSdrReceiver{}
+			Expect(k8sClient.Get(ctx, receiverLookupKey, createdReceiver)).Should(Succeed())
+			Expect(createdReceiver.Status.State).Should(Equal(radiov1.StateWaiting))
 		})
 	})
 })

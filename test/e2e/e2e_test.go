@@ -232,7 +232,10 @@ spec:
 		})
 
 		It("should reject an invalid Sweep", func() {
-			By("applying a Sweep without a device")
+			// A device union that sets neither option passes structural
+			// schema validation but must be rejected by the validating
+			// webhook, so the invalid spec carries an empty device.
+			By("applying a Sweep with an empty device")
 			sweepFile := filepath.Join("/tmp", "k8s-radio-sweep-invalid-e2e.yaml")
 			sweepManifest := `apiVersion: radio.frelon.se/v1beta1
 kind: Sweep
@@ -240,6 +243,7 @@ metadata:
   name: e2e-sweep-invalid
   namespace: ` + namespace + `
 spec:
+  device: {}
   range:
     start: "88M"
     stop: "108M"

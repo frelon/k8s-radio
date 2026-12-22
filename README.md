@@ -160,10 +160,13 @@ so a sweep can be captured straight from the Pod logs:
 kubectl logs -f sweep-sample-hackrf > sweep.csv
 ```
 
-Feed the CSV into a waterfall plotter such as [heatmap](https://github.com/keenerd/rtl-sdr-misc/blob/master/heatmap/heatmap.py) to visualize what was found:
+`hackrf_sweep` timestamps include fractional seconds. [heatmap](https://github.com/keenerd/rtl-sdr-misc/blob/master/heatmap/heatmap.py)
+only parses whole seconds, so strip them before plotting a waterfall and pick a `--db` ceiling
+above the strongest signal:
 
 ```sh
-./heatmap.py --palette radio escape sweep.csv waterfall.png
+sed -E 's/( [0-9]{2}:[0-9]{2}:[0-9]{2})\.[0-9]+,/\1,/' sweep.csv | \
+    ./heatmap.py --db -85 -15 --palette twente /dev/stdin waterfall.png
 ```
 
 **Deploy the Manager to the cluster with the image specified by `IMG`:**

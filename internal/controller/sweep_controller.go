@@ -270,6 +270,8 @@ func (r *SweepReconciler) containerForRtlSdr(sweep *radiov1beta1.Sweep, binWidth
 
 // sweepCommand wraps the tool in timeout when a finite duration is set. The
 // tools handle SIGTERM gracefully, so a timed out sweep exits successfully.
+// --preserve-status makes timeout report the tool's own exit code instead of
+// the 124 it returns by default when it had to signal the command.
 func sweepCommand(timeout, tool string, duration *metav1.Duration) []string {
 	if duration == nil {
 		return []string{tool}
@@ -277,6 +279,7 @@ func sweepCommand(timeout, tool string, duration *metav1.Duration) []string {
 
 	return []string{
 		timeout,
+		"--preserve-status",
 		strconv.FormatInt(durationSeconds(duration), 10) + "s",
 		tool,
 	}

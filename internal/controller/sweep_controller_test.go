@@ -96,7 +96,7 @@ var _ = Describe("Sweep controller", func() {
 
 		container := pod.Spec.Containers[0]
 		Expect(container.Image).To(Equal("hackrf:test"))
-		Expect(container.Command).To(Equal([]string{"/usr/bin/timeout", "300s", "hackrf_sweep"}))
+		Expect(container.Command).To(Equal([]string{"/usr/bin/timeout", "--preserve-status", "300s", "hackrf_sweep"}))
 		Expect(container.Args).To(Equal([]string{
 			"-f", "88:108",
 			"-l", "32",

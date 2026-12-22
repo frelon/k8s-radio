@@ -153,6 +153,26 @@ Sweep reports `Completed`; when omitted the sweep continues until the object is 
 A validating webhook enforces these rules at admission time. Set `HACKRF_IMG` / `RTLSDR_IMG`
 to override the default `hackrf:dev` / `rtl-sdr:dev` sweeping images.
 
+The controller watches the sweep output and publishes the signals it finds to the status:
+
+```sh
+kubectl get sweep sweep-sample-hackrf
+NAME                  STATE      RANGE                       SIGNALS
+sweep-sample-hackrf   Running    {"start":"88M","stop":"108M"}   4
+```
+
+Adjacent sweep bins above `detection.threshold` (default -40 dB) merge into one signal with
+its center frequency, bandwidth and peak. The strongest `detection.maxSignals` (default 16)
+are kept, and `lastSweepTime` shows how fresh the reading is:
+
+```sh
+kubectl get sweep sweep-sample-hackrf -o jsonpath='{range .status.signals[*]}{.center}{"\t"}{.bandwidth}{"\t"}{.peak}{"\n"}{end}'
+```
+
+The signal list builds up as the sweep streams, resets when the sweep Pod is recreated, and
+stays on the Sweep after a finite sweep completes. Thresholds are in the uncalibrated dB of
+the receiver, so they are only comparable within one device and gain setting.
+
 Both tools write rows as `date, time, hz_low, hz_high, hz_bin_width, num_samples, dB, dB, ...`,
 so a sweep can be captured straight from the Pod logs:
 

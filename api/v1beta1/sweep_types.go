@@ -46,6 +46,26 @@ type SweepSpec struct {
 	// +kubebuilder:example="5m"
 	// +optional
 	Duration *metav1.Duration `json:"duration,omitempty"`
+
+	// Detection configures which bins of the sweep count as signals. When
+	// omitted, its defaults apply.
+	// +optional
+	Detection *Detection `json:"detection,omitempty"`
+}
+
+// Detection configures the signal detection of a Sweep.
+type Detection struct {
+	// Threshold is the minimum power in dB for a sweep bin to count as
+	// part of a signal. It defaults to -40 dB.
+	// +kubebuilder:default=-40
+	// +optional
+	Threshold *float64 `json:"threshold,omitempty"`
+
+	// MaxSignals is the maximum number of signals reported in the status,
+	// keeping the strongest ones. It defaults to 16.
+	// +kubebuilder:default=16
+	// +optional
+	MaxSignals *int32 `json:"maxSignals,omitempty"`
 }
 
 // FrequencyRange is a band of frequencies between Start and Stop.
@@ -119,6 +139,49 @@ type SweepStatus struct {
 	// Pod is a reference to the underlying Sweep Pod.
 	// +optional
 	Pod *corev1.ObjectReference `json:"pod,omitempty"`
+
+	// Signals are the signals found by the sweep, strongest first. The
+	// list is reset when the Sweep Pod is recreated.
+	// +listType=atomic
+	// +optional
+	Signals []Signal `json:"signals,omitempty"`
+
+	// SignalCount is the number of found signals. It is exposed as its own
+	// field so status print columns do not print the signal list.
+	// +optional
+	SignalCount int32 `json:"signalCount,omitempty"`
+
+	// LastSweepTime is the time of the most recently processed sweep row.
+	// +optional
+	LastSweepTime *metav1.Time `json:"lastSweepTime,omitempty"`
+}
+
+// Signal is a signal found by a Sweep.
+type Signal struct {
+	// Center is the center frequency of the signal.
+	// +required
+	Center resource.Quantity `json:"center"`
+
+	// Bandwidth is the width of the frequency range covered by the
+	// signal.
+	// +required
+	Bandwidth resource.Quantity `json:"bandwidth"`
+
+	// Peak is the strongest sweep bin observed inside the signal in dB.
+	// +required
+	Peak float64 `json:"peak"`
+
+	// PeakFrequency is the frequency of the strongest sweep bin.
+	// +optional
+	PeakFrequency *resource.Quantity `json:"peakFrequency,omitempty"`
+
+	// FirstSeenAt is the time the signal was first observed.
+	// +optional
+	FirstSeenAt metav1.Time `json:"firstSeenAt,omitempty"`
+
+	// LastSeenAt is the time the signal was most recently observed.
+	// +optional
+	LastSeenAt metav1.Time `json:"lastSeenAt,omitempty"`
 }
 
 // SweepState is the state of a Sweep.
@@ -135,6 +198,7 @@ const (
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="State",type=string,JSONPath=".status.state"
+// +kubebuilder:printcolumn:name="SignalCount",type=integer,JSONPath=".status.signalCount"
 // +kubebuilder:printcolumn:name="Range",type=string,JSONPath=".spec.range"
 
 // Sweep is the Schema for the sweeps API

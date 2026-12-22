@@ -18,6 +18,10 @@ package controller
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"sync"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -302,5 +306,179 @@ var _ = Describe("Sweep controller", func() {
 
 	It("does nothing when the sweep no longer exists", func() {
 		reconcileSweep()
+	})
+})
+
+// fakeSweepLog streams generated sweep rows as the stdout of every Sweep
+// Pod. set() switches the row content to simulate a new Pod incarnation
+// producing a different spectrum.
+type fakeSweepLog struct {
+	mu    sync.Mutex
+	hzLow int64
+	power string
+}
+
+func (f *fakeSweepLog) set(hzLow int64, power string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hzLow, f.power = hzLow, power
+}
+
+func (f *fakeSweepLog) rows() (int64, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hzLow, f.power
+}
+
+func (f *fakeSweepLog) Stream(ctx context.Context, _ types.NamespacedName) (io.ReadCloser, error) {
+	reader, writer := io.Pipe()
+
+	go func() {
+		defer func() {
+			_ = writer.Close()
+		}()
+
+		base := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+		for i := 0; ; i++ {
+			select {
+			case <-ctx.Done():
+				return
+			default:
+			}
+
+			hzLow, power := f.rows()
+			clock := base.Add(time.Duration(i) * 100 * time.Millisecond).Format("2006-01-02, 15:04:05.000000")
+			if _, err := fmt.Fprintf(writer, "%s, %d, %d, 1000, 4, %s\n", clock, hzLow, hzLow+5_000_000, power); err != nil {
+				return
+			}
+
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+
+	return reader, nil
+}
+
+var _ = Describe("Sweep signal detection", func() {
+	const detectSweepName = "test-sweep-signals"
+
+	var (
+		ctx        = context.Background()
+		sweep      *radiov1beta1.Sweep
+		reconciler *SweepReconciler
+		detLogs    *fakeSweepLog
+	)
+
+	reconcileDetect := func() {
+		key := types.NamespacedName{Name: detectSweepName, Namespace: "default"}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+	}
+
+	BeforeEach(func() {
+		sweep = &radiov1beta1.Sweep{
+			Spec: radiov1beta1.SweepSpec{
+				Device: radiov1beta1.SweepDevice{
+					HackRF: &radiov1beta1.HackRFSweepDevice{},
+				},
+				Range: radiov1beta1.FrequencyRange{
+					Start: resource.MustParse("88M"),
+					Stop:  resource.MustParse("108M"),
+				},
+				BinWidth: resource.NewQuantity(100_000, resource.DecimalSI),
+				Detection: &radiov1beta1.Detection{
+					Threshold:  new(-40.0),
+					MaxSignals: new(int32(8)),
+				},
+			},
+		}
+		sweep.Name = detectSweepName
+		sweep.Namespace = "default"
+
+		// A lone strong bin (-19 dB) among weak neighbours at
+		// 100.000–100.003 MHz.
+		detLogs = &fakeSweepLog{hzLow: 100_000_000, power: "-50, -20, -19, -55"}
+
+		reconciler = &SweepReconciler{
+			Client:      k8sClient,
+			Scheme:      k8sClient.Scheme(),
+			HackRFImage: "hackrf:test",
+			// Flushing every 50 ms keeps the test fast.
+			SignalFlushInterval: 50 * time.Millisecond,
+			LogStreamer:         detLogs,
+		}
+	})
+
+	AfterEach(func() {
+		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, sweep))).To(Succeed())
+		pod := &corev1.Pod{}
+		pod.Name, pod.Namespace = detectSweepName, "default"
+		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, pod))).To(Succeed())
+	})
+
+	// setRunning marks the sweep Pod as running and reconciles, which
+	// starts the signal detection stream.
+	setRunning := func() {
+		pod := &corev1.Pod{}
+		podKey := types.NamespacedName{Name: detectSweepName, Namespace: "default"}
+		Expect(k8sClient.Get(ctx, podKey, pod)).To(Succeed())
+		pod.Status.Phase = corev1.PodRunning
+		Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: podKey})
+		Expect(err).NotTo(HaveOccurred())
+	}
+
+	It("publishes found signals to the Sweep status", func() {
+		Expect(k8sClient.Create(ctx, sweep)).To(Succeed())
+		reconcileDetect()
+		setRunning()
+
+		detectKey := types.NamespacedName{Name: detectSweepName, Namespace: "default"}
+		created := &radiov1beta1.Sweep{}
+
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, detectKey, created)).To(Succeed())
+			g.Expect(created.Status.SignalCount).To(Equal(int32(1)))
+			g.Expect(created.Status.Signals).To(HaveLen(1))
+		}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
+
+		signal := created.Status.Signals[0]
+		// The above-threshold bins are 100.001–100.002 MHz.
+		Expect(signal.Center.Value()).To(Equal(int64(100_001_500)))
+		Expect(signal.Bandwidth.Value()).To(Equal(int64(2000)))
+		Expect(signal.Peak).To(Equal(float64(-19)))
+		Expect(signal.PeakFrequency.Value()).To(Equal(int64(100_002_000)))
+		Expect(signal.FirstSeenAt.Time).NotTo(BeZero())
+		Expect(signal.LastSeenAt.Time).NotTo(BeZero())
+		Expect(created.Status.LastSweepTime).NotTo(BeNil())
+	})
+
+	It("resets the signal list when the sweep Pod is recreated", func() {
+		Expect(k8sClient.Create(ctx, sweep)).To(Succeed())
+		reconcileDetect()
+		setRunning()
+
+		detectKey := types.NamespacedName{Name: detectSweepName, Namespace: "default"}
+		created := &radiov1beta1.Sweep{}
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, detectKey, created)).To(Succeed())
+			g.Expect(created.Status.SignalCount).To(Equal(int32(1)))
+			g.Expect(created.Status.Signals[0].Center.Value()).To(Equal(int64(100_001_500)))
+		}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
+
+		// Delete the Pod; the replacement Pod reports a different spectrum.
+		pod := &corev1.Pod{}
+		pod.Name, pod.Namespace = detectSweepName, "default"
+		Expect(k8sClient.Delete(ctx, pod)).To(Succeed())
+		reconcileDetect()
+		detLogs.set(200_000_000, "-50, -10, -55")
+		setRunning()
+
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, detectKey, created)).To(Succeed())
+			g.Expect(created.Status.SignalCount).To(Equal(int32(1)))
+			g.Expect(created.Status.Signals[0].Center.Value()).To(Equal(int64(200_001_000)))
+			g.Expect(created.Status.Signals[0].Peak).To(Equal(float64(-10)))
+		}, 10*time.Second, 100*time.Millisecond).Should(Succeed())
 	})
 })

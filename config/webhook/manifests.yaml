@@ -24,6 +24,26 @@ webhooks:
     resources:
     - hackrftransmitters
   sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /mutate-radio-frelon-se-v1beta1-sweep
+  failurePolicy: Fail
+  name: msweep-v1beta1.kb.io
+  rules:
+  - apiGroups:
+    - radio.frelon.se
+    apiVersions:
+    - v1beta1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - sweeps
+  sideEffects: None
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
@@ -49,4 +69,24 @@ webhooks:
     - UPDATE
     resources:
     - hackrftransmitters
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-radio-frelon-se-v1beta1-sweep
+  failurePolicy: Fail
+  name: vsweep-v1beta1.kb.io
+  rules:
+  - apiGroups:
+    - radio.frelon.se
+    apiVersions:
+    - v1beta1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - sweeps
   sideEffects: None

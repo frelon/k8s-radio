@@ -1,0 +1,16 @@
+apiVersion: radio.frelon.se/v1beta1
+kind: Sweep
+metadata:
+  labels:
+    app.kubernetes.io/name: k8s-radio
+    app.kubernetes.io/managed-by: kustomize
+  name: sweep-sample-rtlsdr
+spec:
+  device:
+    rtlSdr:
+      version: v4
+      gain: "20"
+  range:
+    start: "88M"
+    stop: "108M"
+  binWidth: "125k"

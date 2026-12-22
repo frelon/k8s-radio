@@ -177,6 +177,80 @@ var _ = Describe("Manager", Ordered, func() {
 			Eventually(verifyCAInjection).Should(Succeed())
 		})
 
+		It("should admit a valid Sweep and create its sweep Pod", func() {
+			By("applying a valid Sweep")
+			sweepFile := filepath.Join("/tmp", "k8s-radio-sweep-e2e.yaml")
+			sweepManifest := `apiVersion: radio.frelon.se/v1beta1
+kind: Sweep
+metadata:
+  name: e2e-sweep-hackrf
+  namespace: ` + namespace + `
+spec:
+  device:
+    hackrf:
+      lnaGain: "32"
+      vgaGain: "20"
+  range:
+    start: "88M"
+    stop: "108M"
+  binWidth: "100k"
+  duration: "5m"
+`
+			Expect(os.WriteFile(sweepFile, []byte(sweepManifest), os.FileMode(0o644))).To(Succeed())
+			cmd := exec.Command("kubectl", "apply", "-f", sweepFile)
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred(), "Failed to apply a valid Sweep")
+
+			defer func() {
+				By("deleting the Sweep")
+				cmd := exec.Command("kubectl", "delete", "sweep", "e2e-sweep-hackrf", "-n", namespace,
+					"--ignore-not-found=true")
+				_, _ = utils.Run(cmd)
+			}()
+
+			By("validating that the sweep Pod is created with the hackrf_sweep command")
+			verifySweepPod := func(g Gomega) {
+				cmd := exec.Command("kubectl", "get",
+					"sweep", "e2e-sweep-hackrf",
+					"-o", "jsonpath={.status.pod.name}",
+					"-n", namespace,
+				)
+				output, err := utils.Run(cmd)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(output).To(Equal("e2e-sweep-hackrf"))
+
+				cmd = exec.Command("kubectl", "get",
+					"pods", "e2e-sweep-hackrf",
+					"-o", "jsonpath={.spec.containers[0].command}",
+					"-n", namespace,
+				)
+				output, err = utils.Run(cmd)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(output).To(ContainSubstring("hackrf_sweep"))
+			}
+			Eventually(verifySweepPod).Should(Succeed())
+		})
+
+		It("should reject an invalid Sweep", func() {
+			By("applying a Sweep without a device")
+			sweepFile := filepath.Join("/tmp", "k8s-radio-sweep-invalid-e2e.yaml")
+			sweepManifest := `apiVersion: radio.frelon.se/v1beta1
+kind: Sweep
+metadata:
+  name: e2e-sweep-invalid
+  namespace: ` + namespace + `
+spec:
+  range:
+    start: "88M"
+    stop: "108M"
+`
+			Expect(os.WriteFile(sweepFile, []byte(sweepManifest), os.FileMode(0o644))).To(Succeed())
+			cmd := exec.Command("kubectl", "apply", "-f", sweepFile)
+			out, err := utils.Run(cmd)
+			Expect(err).To(HaveOccurred(), "Validating webhook should reject a Sweep without a device")
+			Expect(out).To(ContainSubstring("exactly one of hackrf or rtlSdr"))
+		})
+
 		// +kubebuilder:scaffold:e2e-webhooks-checks
 	})
 })

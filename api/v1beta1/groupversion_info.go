@@ -45,6 +45,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&HackRFReceiverList{},
 		&HackRFTransmitter{},
 		&HackRFTransmitterList{},
+		&Sweep{},
+		&SweepList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

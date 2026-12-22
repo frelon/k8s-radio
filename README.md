@@ -104,6 +104,68 @@ spec:
 > sure you are licensed and permitted to use the selected frequency and power in your
 > jurisdiction. The default `txGain` of 0 dB keeps transmissions low-power by default.
 
+A sample `Sweep` scans a HackRF One across the FM broadcast band at 100 kHz resolution for
+five minutes and prints a CSV spectrum line for every tuned band to the container logs. The
+controller requests one `frelon.se/hackrf` device, so sweeping holds the radio exclusively.
+
+```yml
+apiVersion: radio.frelon.se/v1beta1
+kind: Sweep
+metadata:
+  name: sweep-sample-hackrf
+spec:
+  device:
+    hackrf:
+      lnaGain: "32"
+      vgaGain: "20"
+  range:
+    start: "88M"
+    stop: "108M"
+  binWidth: "100k"
+  duration: "5m"
+```
+
+The same Sweeps work with an RTL-SDR and hold one `frelon.se/rtl-sdr` device instead. `binWidth`
+is the only knob controlling resolution: `rtl_power` receives the requested bin directly, while
+`hackrf_sweep` derives its FFT grouping from it.
+
+```yml
+apiVersion: radio.frelon.se/v1beta1
+kind: Sweep
+metadata:
+  name: sweep-sample-rtlsdr
+spec:
+  device:
+    rtlSdr:
+      version: v4
+      gain: "20"
+  range:
+    start: "88M"
+    stop: "108M"
+  binWidth: "125k"
+```
+
+Exactly one of `hackrf` or `rtlSdr` must be set. `range.start` must be less than `range.stop`;
+HackRF sweeps are capped at 7.25 GHz and snap to whole MHz (the start down, the stop up),
+RTL-SDR sweeps must stay within 24 MHz–1766 MHz. `binWidth` defaults to 100 kHz and must sit
+between 2445 Hz and 2.8 MHz. When `duration` is set the Pod stops after that time and the
+Sweep reports `Completed`; when omitted the sweep continues until the object is deleted.
+A validating webhook enforces these rules at admission time. Set `HACKRF_IMG` / `RTLSDR_IMG`
+to override the default `hackrf:dev` / `rtl-sdr:dev` sweeping images.
+
+Both tools write rows as `date, time, hz_low, hz_high, hz_bin_width, num_samples, dB, dB, ...`,
+so a sweep can be captured straight from the Pod logs:
+
+```sh
+kubectl logs -f sweep-sample-hackrf > sweep.csv
+```
+
+Feed the CSV into a waterfall plotter such as [heatmap](https://github.com/keenerd/rtl-sdr-misc/blob/master/heatmap/heatmap.py) to visualize what was found:
+
+```sh
+./heatmap.py --palette radio escape sweep.csv waterfall.png
+```
+
 **Deploy the Manager to the cluster with the image specified by `IMG`:**
 
 ```sh

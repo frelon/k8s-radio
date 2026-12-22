@@ -22,6 +22,7 @@ rules:
   - hackrfreceivers
   - hackrftransmitters
   - rtlsdrreceivers
+  - sweeps
   verbs:
   - create
   - delete
@@ -36,6 +37,7 @@ rules:
   - hackrfreceivers/finalizers
   - hackrftransmitters/finalizers
   - rtlsdrreceivers/finalizers
+  - sweeps/finalizers
   verbs:
   - update
 - apiGroups:
@@ -44,6 +46,7 @@ rules:
   - hackrfreceivers/status
   - hackrftransmitters/status
   - rtlsdrreceivers/status
+  - sweeps/status
   verbs:
   - get
   - patch

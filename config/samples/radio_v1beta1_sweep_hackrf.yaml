@@ -1,0 +1,19 @@
+apiVersion: radio.frelon.se/v1beta1
+kind: Sweep
+metadata:
+  labels:
+    app.kubernetes.io/name: k8s-radio
+    app.kubernetes.io/managed-by: kustomize
+  name: sweep-sample-hackrf
+spec:
+  device:
+    hackrf:
+      lnaGain: "32"
+      vgaGain: "20"
+  range:
+    start: "88M"
+    stop: "108M"
+  binWidth: "100k"
+  # The sweep stops after five minutes. When duration is omitted the sweep
+  # continues until the Sweep object is deleted.
+  duration: "5m"

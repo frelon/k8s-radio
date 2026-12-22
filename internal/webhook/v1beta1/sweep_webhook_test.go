@@ -71,6 +71,7 @@ var _ = Describe("Sweep Webhook", func() {
 	Context("When creating a Sweep under the Defaulting Webhook", func() {
 		It("should apply defaults when optional fields are omitted", func() {
 			obj.Spec.BinWidth = nil
+			obj.Spec.Detection = nil
 			obj.Spec.Device = hackrfDevice()
 			obj.Spec.Device.HackRF.LnaGain = nil
 			obj.Spec.Device.HackRF.VgaGain = nil
@@ -79,6 +80,10 @@ var _ = Describe("Sweep Webhook", func() {
 			Expect(obj.Spec.BinWidth.Value()).To(Equal(int64(100_000)))
 			Expect(obj.Spec.Device.HackRF.LnaGain.Value()).To(Equal(int64(32)))
 			Expect(obj.Spec.Device.HackRF.VgaGain.Value()).To(Equal(int64(20)))
+
+			Expect(obj.Spec.Detection).NotTo(BeNil())
+			Expect(*obj.Spec.Detection.Threshold).To(Equal(-40.0))
+			Expect(*obj.Spec.Detection.MaxSignals).To(Equal(int32(16)))
 		})
 
 		It("should keep explicitly set values", func() {
@@ -88,11 +93,25 @@ var _ = Describe("Sweep Webhook", func() {
 					VgaGain: parseQuantity("40"),
 				},
 			}
+			obj.Spec.Detection = &radiov1beta1.Detection{
+				Threshold:  new(-50.0),
+				MaxSignals: new(int32(4)),
+			}
 
 			Expect(defaulter.Default(ctx, obj)).To(Succeed())
 			Expect(obj.Spec.BinWidth.Value()).To(Equal(int64(100_000)))
 			Expect(obj.Spec.Device.HackRF.LnaGain.Value()).To(Equal(int64(16)))
 			Expect(obj.Spec.Device.HackRF.VgaGain.Value()).To(Equal(int64(40)))
+			Expect(*obj.Spec.Detection.Threshold).To(Equal(-50.0))
+			Expect(*obj.Spec.Detection.MaxSignals).To(Equal(int32(4)))
+		})
+
+		It("should apply detection defaults to a partially set detection", func() {
+			obj.Spec.Detection = &radiov1beta1.Detection{Threshold: new(-60.0)}
+
+			Expect(defaulter.Default(ctx, obj)).To(Succeed())
+			Expect(*obj.Spec.Detection.Threshold).To(Equal(-60.0))
+			Expect(*obj.Spec.Detection.MaxSignals).To(Equal(int32(16)))
 		})
 	})
 
@@ -248,6 +267,34 @@ var _ = Describe("Sweep Webhook", func() {
 			_, err = validator.ValidateCreate(ctx, obj)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("spec.duration"))
+		})
+
+		It("should reject detection thresholds outside the sane range", func() {
+			obj.Spec.Detection = &radiov1beta1.Detection{Threshold: new(-300.0)}
+
+			_, err := validator.ValidateCreate(ctx, obj)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("spec.detection.threshold"))
+
+			obj.Spec.Detection = &radiov1beta1.Detection{Threshold: new(200.0)}
+
+			_, err = validator.ValidateCreate(ctx, obj)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("spec.detection.threshold"))
+		})
+
+		It("should reject invalid signal caps", func() {
+			obj.Spec.Detection = &radiov1beta1.Detection{MaxSignals: new(int32(0))}
+
+			_, err := validator.ValidateCreate(ctx, obj)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("spec.detection.maxSignals"))
+
+			obj.Spec.Detection = &radiov1beta1.Detection{MaxSignals: new(int32(2000))}
+
+			_, err = validator.ValidateCreate(ctx, obj)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("spec.detection.maxSignals"))
 		})
 
 		It("should admit updates of valid objects", func() {

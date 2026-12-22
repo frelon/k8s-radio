@@ -45,6 +45,11 @@ const (
 	hackRFMaxVgaGain = int64(62)
 
 	rtlSdrMaxSweepGainDB = 49.6 // tuner gain limit in 0.1 dB steps
+
+	sweepMinDetectionThreshold = -200.0
+	sweepMaxDetectionThreshold = 100.0
+
+	sweepMaxSignals = 1024
 )
 
 // nolint:unused
@@ -74,6 +79,20 @@ func (d *SweepCustomDefaulter) Default(_ context.Context, obj *radiov1beta1.Swee
 
 	if obj.Spec.BinWidth == nil {
 		obj.Spec.BinWidth = resource.NewQuantity(100_000, resource.DecimalSI)
+	}
+
+	if obj.Spec.Detection == nil {
+		obj.Spec.Detection = &radiov1beta1.Detection{}
+	}
+
+	if obj.Spec.Detection.Threshold == nil {
+		threshold := -40.0
+		obj.Spec.Detection.Threshold = &threshold
+	}
+
+	if obj.Spec.Detection.MaxSignals == nil {
+		maxSignals := int32(16)
+		obj.Spec.Detection.MaxSignals = &maxSignals
 	}
 
 	if obj.Spec.Device.HackRF != nil {
@@ -123,12 +142,13 @@ func (v *SweepCustomValidator) ValidateDelete(_ context.Context, obj *radiov1bet
 func (v *SweepCustomValidator) validate(sweep *radiov1beta1.Sweep) error {
 	specPath := field.NewPath("spec")
 
-	allErrs := make(field.ErrorList, 0, 5)
+	allErrs := make(field.ErrorList, 0, 7)
 
 	allErrs = append(allErrs, validateSweepDevice(sweep, specPath.Child("device"))...)
 	allErrs = append(allErrs, validateFrequencyRange(sweep.Spec.Range, specPath.Child("range"))...)
 	allErrs = append(allErrs, validateBinWidth(sweep.Spec.BinWidth, specPath.Child("binWidth"))...)
 	allErrs = append(allErrs, validateDuration(sweep.Spec.Duration, specPath.Child("duration"))...)
+	allErrs = append(allErrs, validateDetection(sweep.Spec.Detection, specPath.Child("detection"))...)
 
 	if len(allErrs) == 0 {
 		return nil
@@ -282,6 +302,36 @@ func validateDuration(duration *metav1.Duration, durationPath *field.Path) field
 			duration.Duration.String(),
 			"must be greater than zero",
 		))
+	}
+
+	return errs
+}
+
+func validateDetection(detection *radiov1beta1.Detection, detectionPath *field.Path) field.ErrorList {
+	var errs field.ErrorList
+
+	if detection == nil {
+		return errs
+	}
+
+	if detection.Threshold != nil {
+		if threshold := *detection.Threshold; threshold < sweepMinDetectionThreshold || threshold > sweepMaxDetectionThreshold {
+			errs = append(errs, field.Invalid(
+				detectionPath.Child("threshold"),
+				threshold,
+				fmt.Sprintf("must be between %g dB and %g dB", sweepMinDetectionThreshold, sweepMaxDetectionThreshold),
+			))
+		}
+	}
+
+	if detection.MaxSignals != nil {
+		if maxSignals := *detection.MaxSignals; maxSignals < 1 || maxSignals > sweepMaxSignals {
+			errs = append(errs, field.Invalid(
+				detectionPath.Child("maxSignals"),
+				maxSignals,
+				fmt.Sprintf("must be between 1 and %d", sweepMaxSignals),
+			))
+		}
 	}
 
 	return errs

@@ -95,10 +95,11 @@ func TestParseSweepRow(t *testing.T) {
 }
 
 func TestSweepAccumulator(t *testing.T) {
+	const threshold = -40.0
 	first := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
 	second := first.Add(time.Second)
 
-	acc := newSweepAccumulator()
+	acc := newSweepAccumulator(threshold)
 	acc.addRow(sweepRow{hzLow: 88_000_000, binWidth: 100, power: []float64{-60, -30}, time: first})
 	acc.addRow(sweepRow{hzLow: 88_000_000, binWidth: 100, power: []float64{-20, -40}, time: second})
 
@@ -124,21 +125,33 @@ func TestSweepAccumulator(t *testing.T) {
 }
 
 func TestSweepAccumulatorSignals(t *testing.T) {
+	// threshold and the fixed signalBinFreshness/duty gates of the
+	// accumulator define which bins form signals.
+	const threshold = -40.0
+	freshness := signalBinFreshness
 	at := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
 	rowAt := func(hzLow int64, power ...float64) sweepRow {
 		return sweepRow{hzLow: hzLow, binWidth: 100, power: power, time: at}
 	}
 
+	// repeat feeds a row several times so its bins build up enough hits
+	// to pass the duty gate, the way real carriers do.
+	repeat := func(acc *sweepAccumulator, n int, row sweepRow) {
+		for range n {
+			acc.addRow(row)
+		}
+	}
+
 	t.Run("runs of adjacent bins merge into one signal", func(t *testing.T) {
-		acc := newSweepAccumulator()
+		acc := newSweepAccumulator(threshold)
 		// Six adjacent strong bins at 88.0–88.05 MHz and one isolated
 		// strong bin at 99 MHz inside otherwise weak bins.
-		acc.addRow(rowAt(88_000_000, -30, -30, -30))
-		acc.addRow(rowAt(88_000_300, -30, -30, -30))
-		acc.addRow(rowAt(98_999_900, -50, -50))
-		acc.addRow(rowAt(99_000_000, -10, -90))
+		repeat(acc, 5, rowAt(88_000_000, -30, -30, -30))
+		repeat(acc, 5, rowAt(88_000_300, -30, -30, -30))
+		repeat(acc, 5, rowAt(98_999_900, -50, -50))
+		repeat(acc, 5, rowAt(99_000_000, -10, -90))
 
-		signals := acc.signals(-40, 0)
+		signals := acc.signals(0)
 		if len(signals) != 2 {
 			t.Fatalf("got %d signals, want 2: %+v", len(signals), signals)
 		}
@@ -161,26 +174,26 @@ func TestSweepAccumulatorSignals(t *testing.T) {
 	})
 
 	t.Run("gaps wider than a bin split signals", func(t *testing.T) {
-		acc := newSweepAccumulator()
-		acc.addRow(rowAt(88_000_000, -30, -30, -30))
+		acc := newSweepAccumulator(threshold)
+		repeat(acc, 5, rowAt(88_000_000, -30, -30, -30))
 
 		// The rows cover 88.0–88.01 MHz and 88.05–88.06 MHz; the 49.8
 		// kHz gap exceeds one bin width and must split the signals.
-		acc.addRow(rowAt(88_050_000, -30, -30))
+		repeat(acc, 5, rowAt(88_050_000, -30, -30))
 
-		signals := acc.signals(-40, 0)
+		signals := acc.signals(0)
 		if len(signals) != 2 {
 			t.Fatalf("got %d signals, want 2: %+v", len(signals), signals)
 		}
 	})
 
 	t.Run("maxSignals keeps the strongest", func(t *testing.T) {
-		acc := newSweepAccumulator()
-		acc.addRow(rowAt(88_000_000, -20))
-		acc.addRow(rowAt(88_100_000, -10))
-		acc.addRow(rowAt(88_200_000, -30))
+		acc := newSweepAccumulator(threshold)
+		repeat(acc, 5, rowAt(88_000_000, -20))
+		repeat(acc, 5, rowAt(88_100_000, -10))
+		repeat(acc, 5, rowAt(88_200_000, -30))
 
-		signals := acc.signals(-40, 2)
+		signals := acc.signals(2)
 		if len(signals) != 2 {
 			t.Fatalf("got %d signals, want 2", len(signals))
 		}
@@ -190,14 +203,69 @@ func TestSweepAccumulatorSignals(t *testing.T) {
 	})
 
 	t.Run("quiet accumulators produce no signals", func(t *testing.T) {
-		acc := newSweepAccumulator()
-		if got := acc.signals(-40, 16); len(got) != 0 {
+		acc := newSweepAccumulator(threshold)
+		if got := acc.signals(16); len(got) != 0 {
 			t.Errorf("empty accumulator produced %+v", got)
 		}
 
-		acc.addRow(rowAt(88_000_000, -60))
-		if got := acc.signals(-40, 16); len(got) != 0 {
+		repeat(acc, 5, rowAt(88_000_000, -60))
+		if got := acc.signals(16); len(got) != 0 {
 			t.Errorf("all-quiet accumulator produced %+v", got)
+		}
+	})
+
+	t.Run("bins that rarely beat the threshold do not form signals", func(t *testing.T) {
+		acc := newSweepAccumulator(threshold)
+
+		// A steady carrier next to a fluttering bin that only crosses
+		// the threshold in 1 of 100 rows, with a higher record peak.
+		carrier := rowAt(88_000_000, -20)
+		repeat(acc, 480, carrier)
+		flutter := rowAt(88_000_100, -60)
+		loud := rowAt(88_000_100, -15)
+		for i := range 100 {
+			acc.addRow(flutter)
+			if i == 42 {
+				acc.addRow(loud)
+			}
+		}
+
+		signals := acc.signals(0)
+		if len(signals) != 1 {
+			t.Fatalf("got %d signals, want 1: %+v", len(signals), signals)
+		}
+		if signals[0].center != 88_000_000 {
+			t.Errorf("flutter bin survived: %+v", signals)
+		}
+	})
+
+	t.Run("stale hits age out of the signal list", func(t *testing.T) {
+		// A transient spike crosses the threshold once, then goes quiet
+		// for longer than the freshness window while a neighbouring
+		// carrier keeps hitting and other rows keep the accumulator's
+		// newest row recent.
+		later := at.Add(freshness + time.Second)
+
+		acc := newSweepAccumulator(threshold)
+		repeat(acc, 3, rowAt(88_000_000, -20, -20)) // carrier bins 88.0000–88.0001
+		repeat(acc, 3, rowAt(88_000_200, -25, -20)) // carrier bins 88.0002–88.0003
+		acc.addRow(rowAt(88_000_400, -50, -30))     // bin 88.0005 spikes once
+		acc.addRow(sweepRow{hzLow: 88_000_000, binWidth: 100, power: []float64{-25, -25, -25, -25}, time: later})
+		acc.addRow(sweepRow{hzLow: 88_000_400, binWidth: 100, power: []float64{-60}, time: later})
+
+		signals := acc.signals(0)
+		if len(signals) != 1 {
+			t.Fatalf("got %d signals, want 1: %+v", len(signals), signals)
+		}
+		if signals[0].center != 88_000_150 {
+			t.Errorf("stale bins survived: %+v", signals)
+		}
+		if signals[0].bandwidth != 400 {
+			t.Errorf("bandwidth = %v, want 400 Hz", signals[0].bandwidth)
+		}
+		// The record peak of the surviving bins predates the newest row.
+		if signals[0].peak != -20 {
+			t.Errorf("peak regressed: %+v", signals[0])
 		}
 	})
 }

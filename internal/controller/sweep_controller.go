@@ -76,6 +76,19 @@ const (
 	// them, e.g. because no webhook defaulted it.
 	defaultSweepDetectionThreshold = -40.0
 	defaultSweepMaxSignals         = 16
+
+	// signalBinFreshness is the sweep-time window within which a bin must
+	// have met the detection threshold to still count as a signal. It lets
+	// transient spikes age out instead of chaining distinct signals into
+	// one ever-widening run.
+	signalBinFreshness = 30 * time.Second
+
+	// sweepMinBinHits and sweepMinBinDuty keep fluttering noise-floor bins
+	// from forming signals: a bin must beat the threshold in at least
+	// this many rows and in at least this fraction of the rows that
+	// carried it.
+	sweepMinBinHits = 3
+	sweepMinBinDuty = 0.1
 )
 
 // LogStreamer supplies the live stdout of a Sweep Pod.
@@ -455,7 +468,11 @@ func (r *SweepReconciler) updateSweepStatus(ctx context.Context, sweep *radiov1b
 
 		fresh.Status.State = sweep.Status.State
 		fresh.Status.Pod = sweep.Status.Pod.DeepCopy()
-		fresh.Status.Conditions = append(fresh.Status.Conditions, sweep.Status.Conditions...)
+		// The list is a listMapKey=map keyed by condition type; merge by
+		// type instead of replacing so no duplicates are written.
+		for _, condition := range sweep.Status.Conditions {
+			meta.SetStatusCondition(&fresh.Status.Conditions, condition)
+		}
 		sweep = fresh
 	}
 }
@@ -560,7 +577,15 @@ func (r *SweepReconciler) streamSweepSignals(ctx context.Context, key types.Name
 		interval = defaultSignalFlushInterval
 	}
 
-	acc := newSweepAccumulator()
+	// The detection settings apply for the lifetime of the stream; they
+	// take effect again once the Sweep Pod is recreated.
+	threshold, maxSignals := defaultSweepDetectionThreshold, defaultSweepMaxSignals
+	sweep := &radiov1beta1.Sweep{}
+	if err := r.Get(ctx, key, sweep); err == nil {
+		threshold, maxSignals = sweepDetection(sweep)
+	}
+
+	acc := newSweepAccumulator(threshold)
 	var publishedSignals []radiov1beta1.Signal
 	var publishedTime time.Time
 
@@ -571,8 +596,7 @@ func (r *SweepReconciler) streamSweepSignals(ctx context.Context, key types.Name
 			return
 		}
 
-		threshold, maxSignals := sweepDetection(sweep)
-		signals := signalsToAPI(acc.signals(threshold, maxSignals))
+		signals := signalsToAPI(acc.signals(maxSignals))
 		rowTime := acc.lastRowTime()
 
 		if apiequality.Semantic.DeepEqual(signals, publishedSignals) && rowTime.Equal(publishedTime) {

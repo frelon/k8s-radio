@@ -106,17 +106,37 @@ type sweepBinPeak struct {
 
 	first time.Time
 	last  time.Time
+
+	// lastHit is the most recent time the bin met the detection
+	// threshold. Transient spikes age out through this field while the
+	// peak keeps the strongest observation.
+	lastHit time.Time
+
+	// observations counts the rows that carried this bin and hits counts
+	// the rows where the bin met the detection threshold. Their duty
+	// cycle separates carriers, which beat the threshold in nearly every
+	// row, from a fluttering noise floor that crosses it in a few.
+	observations int64
+	hits         int64
 }
 
 // sweepAccumulator tracks the strongest power seen for every bin frequency
-// across all processed rows.
+// across all processed rows. Bins only form signals while they keep
+// meeting the threshold within the hit freshness window; this keeps sparse
+// transient spikes from bridging distinct signals into one.
 type sweepAccumulator struct {
-	bins    map[int64]sweepBinPeak
-	lastRow time.Time
+	bins      map[int64]sweepBinPeak
+	threshold float64
+	freshness time.Duration
+	lastRow   time.Time
 }
 
-func newSweepAccumulator() *sweepAccumulator {
-	return &sweepAccumulator{bins: map[int64]sweepBinPeak{}}
+func newSweepAccumulator(threshold float64) *sweepAccumulator {
+	return &sweepAccumulator{
+		bins:      map[int64]sweepBinPeak{},
+		threshold: threshold,
+		freshness: signalBinFreshness,
+	}
 }
 
 // lastRowTime returns the timestamp of the most recently added row.
@@ -143,6 +163,13 @@ func (a *sweepAccumulator) addRow(row sweepRow) {
 		if row.time.After(bin.last) {
 			bin.last = row.time
 		}
+		bin.observations++
+		if db >= a.threshold {
+			bin.hits++
+			if row.time.After(bin.lastHit) {
+				bin.lastHit = row.time
+			}
+		}
 
 		a.bins[freq] = bin
 	}
@@ -161,13 +188,22 @@ type detectedSignal struct {
 	last  time.Time
 }
 
-// signals merges the accumulated bins into signals. Bins at or above the
-// threshold whose frequencies are adjacent (no gap wider than a bin) merge
-// into a single signal. The strongest maxSignals signals are returned,
-// strongest first.
-func (a *sweepAccumulator) signals(threshold float64, maxSignals int) []detectedSignal {
+// Signals only form from bins that behave like carriers: strong enough
+// (peak at or above the threshold), recent (hit the threshold within the
+// freshness window) and steady (beat the threshold in a duty cycle of
+// sweepMinBinDuty of their rows, with at least sweepMinBinHits hits). The
+// strongest maxSignals signals are returned, strongest first.
+func (a *sweepAccumulator) signals(maxSignals int) []detectedSignal {
+	freshUntil := a.lastRow.Add(-a.freshness)
+
 	freqs := make([]int64, 0, len(a.bins))
-	for freq := range a.bins {
+	for freq, bin := range a.bins {
+		if bin.peak < a.threshold || bin.lastHit.Before(freshUntil) {
+			continue
+		}
+		if bin.hits < sweepMinBinHits || float64(bin.hits) < sweepMinBinDuty*float64(bin.observations) {
+			continue
+		}
 		freqs = append(freqs, freq)
 	}
 	slices.Sort(freqs)
@@ -187,7 +223,7 @@ func (a *sweepAccumulator) signals(threshold float64, maxSignals int) []detected
 
 	for _, freq := range freqs {
 		bin := a.bins[freq]
-		if bin.peak < threshold {
+		if bin.peak < a.threshold {
 			appendRun()
 			continue
 		}

@@ -112,6 +112,9 @@ var _ = BeforeSuite(func() {
 	err = SetupHackRFTransmitterWebhookWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 
+	err = SetupSweepWebhookWithManager(mgr)
+	Expect(err).NotTo(HaveOccurred())
+
 	// +kubebuilder:scaffold:webhook
 
 	go func() {

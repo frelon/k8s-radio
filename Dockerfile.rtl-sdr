@@ -1,8 +1,16 @@
 FROM registry.opensuse.org/opensuse/tumbleweed:latest AS build
 
-RUN mkdir /sysroot && \
-    zypper --gpg-auto-import-keys --installroot /sysroot refresh && \
-    zypper --non-interactive --installroot /sysroot install -y rtl-sdr
+# download.opensuse.org edges can serve partially published Tumbleweed
+# metadata and break zypper refresh mid-publish; downloadcontent serves
+# the same repo tree with stable routing. The retry guards against
+# shorter transient failures.
+RUN sed -i -E 's|https?://download\.opensuse\.org/tumbleweed|https://downloadcontent.opensuse.org/tumbleweed|g' /etc/zypp/repos.d/*.repo && \
+    mkdir /sysroot && \
+    for attempt in 1 2 3; do \
+        zypper --gpg-auto-import-keys --installroot /sysroot refresh && \
+        zypper --non-interactive --installroot /sysroot install -y rtl-sdr && \
+        break || { [ "$attempt" -lt 3 ] && sleep 15; }; \
+    done
 
 FROM scratch AS final
 USER 65532:65532

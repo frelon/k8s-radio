@@ -188,10 +188,23 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "hackrftransmitter")
 		os.Exit(1)
 	}
+	if err := (&controller.SweepReconciler{
+		Client:      mgr.GetClient(),
+		Scheme:      mgr.GetScheme(),
+		HackRFImage: os.Getenv("HACKRF_IMG"),
+		RtlSdrImage: os.Getenv("RTLSDR_IMG"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "sweep")
+		os.Exit(1)
+	}
 	// nolint:goconst
 	if os.Getenv("ENABLE_WEBHOOKS") != "false" {
 		if err := webhookv1beta1.SetupHackRFTransmitterWebhookWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "HackRFTransmitter")
+			os.Exit(1)
+		}
+		if err := webhookv1beta1.SetupSweepWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "Sweep")
 			os.Exit(1)
 		}
 	}

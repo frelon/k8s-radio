@@ -9,12 +9,14 @@ This will:
 - Spin up a kind cluster
 - Build the container images
 - Load the images into the kind cluster
+- Install cert-manager (required by the admission webhooks)
 - Deploy the manager, device-plugin and sample receivers
 
 ```
 make cluster
 make docker-build
 make cluster-load
+make install-cert-manager
 make deploy
 ```
 
@@ -51,6 +53,56 @@ spec:
 ```
 
 `frequency` is required. `sampleRate` defaults to 10 MHz, and the receiver listens on TCP port 1234 when `port` is omitted. The runtime defaults to 32 dB LNA gain and 20 dB VGA gain. Set `HACKRF_IMG` to override the default `hackrf:dev` streaming image.
+
+A sample `HackRFTransmitter` tunes a HackRF One to 100 MHz at 2 MS/s and transmits raw I/Q samples pushed by a client over TCP. The controller requests one `frelon.se/hackrf` device; since the HackRF One is half-duplex, only one receiver or transmitter Pod can hold a given radio at a time.
+
+```yml
+apiVersion: radio.frelon.se/v1beta1
+kind: HackRFTransmitter
+metadata:
+  name: hackrftransmitter-sample
+spec:
+  frequency: "100M"
+  sampleRate: "2M"
+  txGain: "0"
+  source:
+    stream:
+      port:
+        containerPort: 1234
+        hostPort: 1234
+        protocol: TCP
+```
+
+Connect and stream pre-generated samples:
+
+```sh
+cat beacon.iq | nc localhost 1234
+```
+
+The transmitter can also stream a sample file inside the cluster. Exactly one of `configMap` or `persistentVolumeClaim` must be given, and `repeat: true` loops the recording:
+
+```yml
+apiVersion: radio.frelon.se/v1beta1
+kind: HackRFTransmitter
+metadata:
+  name: hackrftransmitter-beacon-sample
+spec:
+  frequency: "433.9M"
+  sampleRate: "2M"
+  txGain: "0"
+  source:
+    file:
+      configMap:
+        name: hackrf-samples
+        key: beacon.iq
+      repeat: true
+```
+
+`frequency` is required and must sit within 1 MHz–6 GHz. `sampleRate` defaults to 10 MHz and must stay within 2–20 MHz, `txGain` defaults to 0 dB and accepts 0–47 dB. A validating webhook enforces these ranges and the source rules at admission time, which requires cert-manager on the target cluster (`make install-cert-manager`). Set `HACKRF_IMG` to override the default `hackrf:dev` streaming image.
+
+> **WARNING**: Transmitting on radio frequencies is regulated. You are responsible for making
+> sure you are licensed and permitted to use the selected frequency and power in your
+> jurisdiction. The default `txGain` of 0 dB keeps transmissions low-power by default.
 
 **Deploy the Manager to the cluster with the image specified by `IMG`:**
 

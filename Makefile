@@ -87,7 +87,7 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 	esac
 
 .PHONY: test-e2e
-test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
+test-e2e: setup-test-e2e install-cert-manager manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
 	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v
 	$(MAKE) cleanup-test-e2e
 
@@ -183,12 +183,26 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	cd config/device-plugin && $(KUSTOMIZE) edit set image device-plugin=${DP_IMG}
 	$(KUSTOMIZE) build config/default | $(KUBECTL) apply -f -
+	# Wait for the manager (webhook server) before creating resources that
+	# pass through the admission webhooks.
+	$(KUBECTL) wait --for=condition=Available deployment/k8s-radio-controller-manager -n k8s-radio-system --timeout=120s
 	$(KUSTOMIZE) build config/samples | $(KUBECTL) apply -f -
 
 .PHONY: undeploy
 undeploy: ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
 	$(KUSTOMIZE) build config/samples | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
 	$(KUSTOMIZE) build config/default | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
+
+CERT_MANAGER_URL = https://github.com/cert-manager/cert-manager/releases/download/v1.18.2/cert-manager.yaml
+
+.PHONY: install-cert-manager
+install-cert-manager: ## Install cert-manager into the K8s cluster (required by webhooks).
+	$(KUBECTL) apply -f $(CERT_MANAGER_URL)
+	$(KUBECTL) wait --for=condition=Available deployment --all -n cert-manager --timeout=300s
+
+.PHONY: uninstall-cert-manager
+uninstall-cert-manager: ## Remove cert-manager from the K8s cluster.
+	$(KUBECTL) delete --ignore-not-found=true -f $(CERT_MANAGER_URL)
 
 ##@ Build Dependencies
 

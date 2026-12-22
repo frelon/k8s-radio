@@ -20,6 +20,7 @@ rules:
   - radio.frelon.se
   resources:
   - hackrfreceivers
+  - hackrftransmitters
   - rtlsdrreceivers
   verbs:
   - create
@@ -33,6 +34,7 @@ rules:
   - radio.frelon.se
   resources:
   - hackrfreceivers/finalizers
+  - hackrftransmitters/finalizers
   - rtlsdrreceivers/finalizers
   verbs:
   - update
@@ -40,6 +42,7 @@ rules:
   - radio.frelon.se
   resources:
   - hackrfreceivers/status
+  - hackrftransmitters/status
   - rtlsdrreceivers/status
   verbs:
   - get

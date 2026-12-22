@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hackrf-samples
+  labels:
+    app.kubernetes.io/name: k8s-radio
+    app.kubernetes.io/managed-by: kustomize
+binaryData:
+  # Placeholder IQ samples for the beacon sample. Replace with a real
+  # base64-encoded recording of int8 IQ pairs when transmitting for real.
+  beacon.iq: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+---
+apiVersion: radio.frelon.se/v1beta1
+kind: HackRFTransmitter
+metadata:
+  labels:
+    app.kubernetes.io/name: k8s-radio
+    app.kubernetes.io/managed-by: kustomize
+  name: hackrftransmitter-beacon-sample
+spec:
+  frequency: "433.9M"
+  sampleRate: "2M"
+  txGain: "0"
+  source:
+    file:
+      configMap:
+        name: hackrf-samples
+        key: beacon.iq
+      repeat: true

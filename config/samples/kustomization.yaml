@@ -2,4 +2,6 @@
 resources:
 - radio_v1beta1_rtlsdrreceiver.yaml
 - radio_v1beta1_hackrfreceiver.yaml
+- radio_v1beta1_hackrftransmitter.yaml
+- radio_v1beta1_hackrftransmitter_beacon.yaml
 #+kubebuilder:scaffold:manifestskustomizesamples

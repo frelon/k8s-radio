@@ -4,6 +4,7 @@
 resources:
 - bases/radio.frelon.se_rtlsdrreceivers.yaml
 - bases/radio.frelon.se_hackrfreceivers.yaml
+- bases/radio.frelon.se_hackrftransmitters.yaml
 #+kubebuilder:scaffold:crdkustomizeresource
 
 patches:

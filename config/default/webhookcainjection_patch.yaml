@@ -1,0 +1,7 @@
+# The following patches add a directive for certmanager to inject CA into the webhook configurations.
+# CERTIFICATE_NAMESPACE and CERTIFICATE_NAME are substituted by kustomize replacements
+# in the config/default/kustomization.yaml file.
+- op: add
+  path: /metadata/annotations
+  value:
+    cert-manager.io/inject-ca-from: CERTIFICATE_NAMESPACE/CERTIFICATE_NAME

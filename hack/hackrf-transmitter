@@ -1,0 +1,115 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    echo "Usage: hackrf-transmitter --frequency HZ [--sample-rate HZ] [--tx-gain DB]"
+    echo "                          (--port PORT | --file PATH [--repeat])"
+}
+
+frequency=""
+sample_rate="10000000"
+tx_gain="0"
+port=""
+file=""
+repeat=0
+
+mode=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --frequency|--sample-rate|--tx-gain|--port|--file)
+            if [ "$#" -lt 2 ]; then
+                echo "Missing value for $1" >&2
+                usage >&2
+                exit 2
+            fi
+
+            case "$1" in
+                --frequency) frequency="$2" ;;
+                --sample-rate) sample_rate="$2" ;;
+                --tx-gain) tx_gain="$2" ;;
+                --port) port="$2" ;;
+                --file) file="$2" ;;
+            esac
+            shift 2
+            ;;
+        --repeat)
+            repeat=1
+            shift
+            ;;
+        --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ -n "$port" ]; then
+    mode=$((mode + 1))
+fi
+
+if [ -n "$file" ]; then
+    mode=$((mode + 1))
+fi
+
+if [ "$mode" -ne 1 ]; then
+    echo "Exactly one of --port or --file must be given" >&2
+    usage >&2
+    exit 2
+fi
+
+for value in "$frequency" "$sample_rate" "$tx_gain"; do
+    case "$value" in
+        ""|*[!0-9]*)
+            echo "Frequency, sample rate, and TX gain must be non-negative integers" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if [ "$frequency" -eq 0 ] || [ "$sample_rate" -eq 0 ]; then
+    echo "Frequency and sample rate must be greater than zero" >&2
+    exit 2
+fi
+
+# hackrf_transfer accepts TX gains between 0 and 47 dB in 1 dB steps.
+if [ "$tx_gain" -gt 47 ]; then
+    echo "TX gain must be between 0 and 47 dB" >&2
+    exit 2
+fi
+
+if [ -n "$port" ]; then
+    case "$port" in
+        ""|*[!0-9]*)
+            echo "Port must be a non-negative integer" >&2
+            exit 2
+            ;;
+    esac
+
+    if [ "$port" -eq 0 ] || [ "$port" -gt 65535 ]; then
+        echo "Port must be between 1 and 65535" >&2
+        exit 2
+    fi
+
+    # A single client owns the exclusive transmitter. When it disconnects, the
+    # container exits so Kubernetes can restart the transmission cleanly.
+    exec socat \
+        "TCP-LISTEN:${port},bind=0.0.0.0,reuseaddr" \
+        "EXEC:hackrf_transfer -t - -f ${frequency} -s ${sample_rate} -x ${tx_gain}"
+fi
+
+if [ ! -r "$file" ]; then
+    echo "Sample file $file does not exist or is not readable" >&2
+    exit 2
+fi
+
+repeat_args=""
+if [ "$repeat" -eq 1 ]; then
+    repeat_args="-R"
+fi
+
+exec hackrf_transfer -t "$file" -f "$frequency" -s "$sample_rate" -x "$tx_gain" $repeat_args

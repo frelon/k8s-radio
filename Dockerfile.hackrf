@@ -1,8 +1,14 @@
 FROM registry.opensuse.org/opensuse/tumbleweed:latest AS build
 
+# Tumbleweed repositories republish while builds run, so a zypper refresh
+# can fail against half-published metadata; retry until the mirror
+# settles.
 RUN mkdir /sysroot && \
-    zypper --gpg-auto-import-keys --installroot /sysroot refresh && \
-    zypper --non-interactive --installroot /sysroot install -y bash coreutils hackrf socat
+    for attempt in 1 2 3; do \
+        zypper --gpg-auto-import-keys --installroot /sysroot refresh && \
+        zypper --non-interactive --installroot /sysroot install -y bash coreutils hackrf socat && \
+        break || { [ "$attempt" -lt 3 ] && sleep 15; }; \
+    done
 
 FROM scratch AS final
 COPY --from=build /sysroot /

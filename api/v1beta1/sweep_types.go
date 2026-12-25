@@ -226,3 +226,7 @@ type SweepList struct {
 	metav1.ListMeta `json:"metadata,omitzero"`
 	Items           []Sweep `json:"items"`
 }
+
+func init() {
+	SchemeBuilder.Register(&Sweep{}, &SweepList{})
+}

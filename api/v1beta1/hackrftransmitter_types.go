@@ -158,3 +158,7 @@ type HackRFTransmitterList struct {
 	metav1.ListMeta `json:"metadata,omitzero"`
 	Items           []HackRFTransmitter `json:"items"`
 }
+
+func init() {
+	SchemeBuilder.Register(&HackRFTransmitter{}, &HackRFTransmitterList{})
+}

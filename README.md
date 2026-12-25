@@ -131,7 +131,7 @@ spec:
 
 `sampleRate` defaults to 2 MHz (2–20 MHz is supported), `txGain` defaults to 0 dB, and `audioFrequency` defaults to 1500 Hz. Set `FT8BEACON_IMG` to override the default `ft8beacon:dev` modulator image. The beacon owns the child transmitter, stream Service, and modulator Pod, so deleting the beacon cleans them up through Kubernetes garbage collection.
 
-The FT8 modulator uses `github.com/bh4gdf/goft8` (GPL-3.0-only); see `THIRD_PARTY_NOTICES.md` and review the license terms before redistributing the modulator image.
+The FT8 modulator uses the in-repo `internal/ft8` package for message encoding, LDPC, tone generation, and waveform synthesis; no external FT8 encoder is required.
 
 A sample `Sweep` scans a HackRF One across the FM broadcast band at 100 kHz resolution for
 five minutes and prints a CSV spectrum line for every tuned band to the container logs. The

@@ -8,11 +8,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY cmd/ft8beacon/ cmd/ft8beacon/
+COPY internal/ft8/ internal/ft8/
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o /ft8-beacon ./cmd/ft8beacon
 
 FROM gcr.io/distroless/static:nonroot
 COPY --from=builder /ft8-beacon /usr/local/bin/ft8-beacon
-COPY THIRD_PARTY_NOTICES.md /usr/local/share/doc/ft8beacon/THIRD_PARTY_NOTICES.md
-COPY LICENSES/GPL-3.0-only.txt /usr/local/share/doc/ft8beacon/GPL-3.0-only.txt
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/ft8-beacon"]

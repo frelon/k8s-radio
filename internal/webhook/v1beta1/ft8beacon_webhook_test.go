@@ -83,6 +83,13 @@ var _ = Describe("FT8Beacon Webhook", func() {
 		Expect(err).NotTo(HaveOccurred())
 	})
 
+	It("rejects a six-character grid locator", func() {
+		obj.Spec.GridLocator = "FN42AB"
+		_, err := validator.ValidateCreate(context.Background(), obj)
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("gridLocator"))
+	})
+
 	It("rejects invalid radio ranges", func() {
 		sampleRate := resource.MustParse("1M")
 		audioFrequency := int32(50)

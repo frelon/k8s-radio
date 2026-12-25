@@ -50,10 +50,10 @@ type FT8BeaconSpec struct {
 	// +kubebuilder:example="K1ABC"
 	Callsign string `json:"callsign"`
 
-	// GridLocator is the Maidenhead grid locator transmitted by the beacon.
-	// Four- and six-character locators are supported.
+	// GridLocator is the four-character Maidenhead grid locator transmitted by
+	// the beacon. FT8's standard message format carries a four-character grid.
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Pattern="^[A-Za-z]{2}[0-9]{2}([A-Za-z]{2})?$"
+	// +kubebuilder:validation:Pattern="^[A-Za-z]{2}[0-9]{2}$"
 	// +kubebuilder:example="FN42"
 	GridLocator string `json:"gridLocator"`
 

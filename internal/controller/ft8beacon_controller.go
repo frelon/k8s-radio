@@ -138,8 +138,8 @@ func configForFT8Beacon(spec radiov1beta1.FT8BeaconSpec) (ft8BeaconConfig, error
 	if strings.TrimSpace(spec.Callsign) == "" {
 		return ft8BeaconConfig{}, fmt.Errorf("callsign must not be empty")
 	}
-	if strings.TrimSpace(spec.GridLocator) == "" {
-		return ft8BeaconConfig{}, fmt.Errorf("gridLocator must not be empty")
+	if len(strings.TrimSpace(spec.GridLocator)) != 4 {
+		return ft8BeaconConfig{}, fmt.Errorf("gridLocator must be a four-character Maidenhead locator")
 	}
 
 	sampleRate := ft8BeaconDefaultSampleRate

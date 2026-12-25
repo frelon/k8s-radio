@@ -27,7 +27,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bh4gdf/goft8"
+	"github.com/frelon/k8s-radio/internal/ft8"
 )
 
 const (
@@ -113,10 +113,10 @@ func run() error {
 }
 
 func encodeWaveform(message string, audioFrequency float64) ([]float32, error) {
-	encoder := goft8.NewEncoder(
-		goft8.WithTxFreq(audioFrequency),
-		goft8.WithSampleRate(encoderSampleRate),
-	)
+	encoder, err := ft8.NewEncoder(encoderSampleRate, audioFrequency)
+	if err != nil {
+		return nil, err
+	}
 	return encoder.Encode(message)
 }
 

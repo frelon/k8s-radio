@@ -5,7 +5,6 @@ go 1.27.2
 toolchain go1.27.5
 
 require (
-	github.com/bh4gdf/goft8 v0.0.0-20260608061404-b969a6b94db8
 	github.com/kubevirt/device-plugin-manager v1.19.5
 	github.com/onsi/ginkgo/v2 v2.40.1
 	github.com/onsi/gomega v1.47.3

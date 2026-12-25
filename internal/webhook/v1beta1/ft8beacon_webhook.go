@@ -100,6 +100,8 @@ func (v *FT8BeaconCustomValidator) validate(beacon *radiov1beta1.FT8Beacon) erro
 	}
 	if strings.TrimSpace(beacon.Spec.GridLocator) == "" {
 		allErrs = append(allErrs, field.Required(specPath.Child("gridLocator"), "must not be empty"))
+	} else if len(strings.TrimSpace(beacon.Spec.GridLocator)) != 4 {
+		allErrs = append(allErrs, field.Invalid(specPath.Child("gridLocator"), beacon.Spec.GridLocator, "must be a four-character Maidenhead locator"))
 	}
 
 	frequency := beacon.Spec.Frequency.Value()

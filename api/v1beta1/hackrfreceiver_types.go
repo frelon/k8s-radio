@@ -97,3 +97,7 @@ type HackRFReceiverList struct {
 	metav1.ListMeta `json:"metadata,omitzero"`
 	Items           []HackRFReceiver `json:"items"`
 }
+
+func init() {
+	SchemeBuilder.Register(&HackRFReceiver{}, &HackRFReceiverList{})
+}

@@ -21,9 +21,8 @@ limitations under the License.
 package v1beta1
 
 import (
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	runtime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/scheme"
 )
 
 var (
@@ -31,23 +30,9 @@ var (
 	GroupVersion = schema.GroupVersion{Group: "radio.frelon.se", Version: "v1beta1"}
 
 	// SchemeBuilder is used to add go types to the GroupVersionKind scheme
-	SchemeBuilder = runtime.NewSchemeBuilder(addKnownTypes)
+	//nolint:staticcheck // Per-type registration uses the deprecated controller-runtime builder.
+	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
 
 	// AddToScheme adds the types in this group-version to the given scheme.
 	AddToScheme = SchemeBuilder.AddToScheme
 )
-
-func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(GroupVersion,
-		&RtlSdrReceiver{},
-		&RtlSdrReceiverList{},
-		&HackRFReceiver{},
-		&HackRFReceiverList{},
-		&HackRFTransmitter{},
-		&HackRFTransmitterList{},
-		&Sweep{},
-		&SweepList{},
-	)
-	metav1.AddToGroupVersion(scheme, GroupVersion)
-	return nil
-}

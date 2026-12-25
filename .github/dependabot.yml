@@ -21,16 +21,3 @@ updates:
       actions-deps:
         patterns:
           - "*"
-
-  - package-ecosystem: "rust-toolchain"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    allow:
-      - dependency-type: "direct"
-    labels:
-      - dependencies
-    groups:
-      rust-deps:
-        patterns:
-          - "*"

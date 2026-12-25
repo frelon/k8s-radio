@@ -1,0 +1,15 @@
+apiVersion: radio.frelon.se/v1beta1
+kind: FT8Beacon
+metadata:
+  labels:
+    app.kubernetes.io/name: k8s-radio
+    app.kubernetes.io/managed-by: kustomize
+  name: ft8beacon-sample
+spec:
+  frequency: "144M"
+  callsign: "K1ABC"
+  gridLocator: "FN42"
+  message: CQ
+  sampleRate: "2M"
+  txGain: "0"
+  audioFrequency: 1500

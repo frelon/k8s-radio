@@ -119,7 +119,7 @@ func (r *RtlSdrReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radiov1beta1.RtlSdrReceiver, pod *corev1.Pod) error {
 	args := []string{"-a", "0.0.0.0"}
 	if receiver.Spec.Frequency != nil {
-		args = append(args, "-f", receiver.Spec.Frequency.String())
+		args = append(args, "-f", strconv.FormatInt(receiver.Spec.Frequency.Value(), 10))
 	}
 
 	listenPort := 1234
@@ -131,8 +131,9 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 
 	args = append(args, "-p", strconv.Itoa(listenPort))
 
-	t := true
-	userID := int64(65532)
+	readOnlyRootFilesystem := true
+	allowPrivilegeEscalation := false
+	userID := int64(0)
 
 	image := r.Image
 	if image == "" {
@@ -155,9 +156,14 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 					},
 				},
 				SecurityContext: &corev1.SecurityContext{
-					RunAsNonRoot:           &t,
-					ReadOnlyRootFilesystem: &t,
-					RunAsUser:              &userID,
+					// USB device nodes are root-owned. UID 0 can use the owner
+					// read/write bits without any additional capabilities.
+					RunAsUser:                &userID,
+					ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
+					AllowPrivilegeEscalation: &allowPrivilegeEscalation,
+					Capabilities: &corev1.Capabilities{
+						Drop: []corev1.Capability{dropAllCapability},
+					},
 				},
 			},
 		},

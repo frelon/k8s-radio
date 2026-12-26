@@ -7,4 +7,5 @@ resources:
 - radio_v1beta1_sweep_hackrf.yaml
 - radio_v1beta1_sweep_rtlsdr.yaml
 - radio_v1beta1_ft8beacon.yaml
+- radio_v1beta1_cwbeacon.yaml
 #+kubebuilder:scaffold:manifestskustomizesamples

@@ -61,6 +61,9 @@ const (
 	managedByLabel   = "app.kubernetes.io/managed-by"
 	managedByValue   = "k8s-radio"
 
+	hackRFTransmitterName = "hackrftransmitter"
+	txGainFlag            = "--tx-gain"
+
 	// SweepPodContainerName is the name of the single container in a sweep
 	// Pod and the label value identifying sweep Pods.
 	SweepPodContainerName = "sweep"

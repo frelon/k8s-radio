@@ -144,8 +144,9 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 			securityContext := pod.Spec.Containers[0].SecurityContext
 			Expect(securityContext).NotTo(BeNil())
 			Expect(securityContext.RunAsUser).NotTo(BeNil())
-			Expect(*securityContext.RunAsUser).To(Equal(int64(0)))
-			Expect(securityContext.RunAsNonRoot).To(BeNil())
+			Expect(*securityContext.RunAsUser).To(Equal(int64(65532)))
+			Expect(securityContext.RunAsNonRoot).NotTo(BeNil())
+			Expect(*securityContext.RunAsNonRoot).To(BeTrue())
 			Expect(securityContext.ReadOnlyRootFilesystem).NotTo(BeNil())
 			Expect(*securityContext.ReadOnlyRootFilesystem).To(BeTrue())
 			Expect(securityContext.AllowPrivilegeEscalation).NotTo(BeNil())

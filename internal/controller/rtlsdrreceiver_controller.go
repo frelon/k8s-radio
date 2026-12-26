@@ -131,9 +131,10 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 
 	args = append(args, "-p", strconv.Itoa(listenPort))
 
+	runAsNonRoot := true
 	readOnlyRootFilesystem := true
 	allowPrivilegeEscalation := false
-	userID := int64(0)
+	userID := int64(65532)
 
 	image := r.Image
 	if image == "" {
@@ -156,8 +157,9 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 					},
 				},
 				SecurityContext: &corev1.SecurityContext{
-					// USB device nodes are root-owned. UID 0 can use the owner
-					// read/write bits without any additional capabilities.
+					// Run the receiver as an unprivileged user. USB device-node
+					// permissions must allow this user to open the allocated device.
+					RunAsNonRoot:             &runAsNonRoot,
 					RunAsUser:                &userID,
 					ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
 					AllowPrivilegeEscalation: &allowPrivilegeEscalation,

@@ -7,6 +7,7 @@ resources:
 - bases/radio.frelon.se_hackrftransmitters.yaml
 - bases/radio.frelon.se_sweeps.yaml
 - bases/radio.frelon.se_ft8beacons.yaml
+- bases/radio.frelon.se_cwbeacons.yaml
 #+kubebuilder:scaffold:crdkustomizeresource
 
 patches:

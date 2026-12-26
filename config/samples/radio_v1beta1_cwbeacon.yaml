@@ -1,0 +1,14 @@
+apiVersion: radio.frelon.se/v1beta1
+kind: CWBeacon
+metadata:
+  labels:
+    app.kubernetes.io/name: k8s-radio
+    app.kubernetes.io/managed-by: kustomize
+  name: cwbeacon-sample
+spec:
+  frequency: "144M"
+  message: "CQ K1ABC"
+  sampleRate: "2M"
+  txGain: "0"
+  audioFrequency: 700
+  wordsPerMinute: 20

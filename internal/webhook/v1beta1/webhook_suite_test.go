@@ -118,6 +118,9 @@ var _ = BeforeSuite(func() {
 	err = SetupFT8BeaconWebhookWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 
+	err = SetupCWBeaconWebhookWithManager(mgr)
+	Expect(err).NotTo(HaveOccurred())
+
 	// +kubebuilder:scaffold:webhook
 
 	go func() {

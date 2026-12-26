@@ -10,6 +10,26 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
+      path: /mutate-radio-frelon-se-v1beta1-cwbeacon
+  failurePolicy: Fail
+  name: mcwbeacon-v1beta1.kb.io
+  rules:
+  - apiGroups:
+    - radio.frelon.se
+    apiVersions:
+    - v1beta1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - cwbeacons
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
       path: /mutate-radio-frelon-se-v1beta1-ft8beacon
   failurePolicy: Fail
   name: mft8beacon-v1beta1.kb.io
@@ -70,6 +90,26 @@ kind: ValidatingWebhookConfiguration
 metadata:
   name: validating-webhook-configuration
 webhooks:
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook-service
+      namespace: system
+      path: /validate-radio-frelon-se-v1beta1-cwbeacon
+  failurePolicy: Fail
+  name: vcwbeacon-v1beta1.kb.io
+  rules:
+  - apiGroups:
+    - radio.frelon.se
+    apiVersions:
+    - v1beta1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - cwbeacons
+  sideEffects: None
 - admissionReviewVersions:
   - v1
   clientConfig:

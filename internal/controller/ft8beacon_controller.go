@@ -200,7 +200,7 @@ func (r *FT8BeaconReconciler) ensureTransmitter(ctx context.Context, beacon *rad
 		if transmitter.UID != "" && !metav1.IsControlledBy(transmitter, beacon) {
 			return fmt.Errorf("HackRFTransmitter %q is controlled by another object", transmitter.Name)
 		}
-		transmitter.Labels = beaconLabels(beacon.Name, "hackrftransmitter")
+		transmitter.Labels = beaconLabels(beacon.Name, hackRFTransmitterName)
 		transmitter.Spec = radiov1beta1.HackRFTransmitterSpec{
 			Frequency:  beacon.Spec.Frequency,
 			SampleRate: resource.NewQuantity(config.sampleRate, resource.DecimalSI),
@@ -241,7 +241,7 @@ func (r *FT8BeaconReconciler) ensureTransmitterPod(ctx context.Context, transmit
 	desiredArgs := []string{
 		ft8FrequencyFlag, strconv.FormatInt(transmitter.Spec.Frequency.Value(), 10),
 		ft8SampleRateFlag, strconv.FormatInt(config.sampleRate, 10),
-		"--tx-gain", strconv.FormatInt(config.txGain, 10),
+		txGainFlag, strconv.FormatInt(config.txGain, 10),
 		ft8PortFlag, strconv.FormatInt(int64(ft8BeaconStreamPort), 10),
 	}
 	stale := pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded ||
@@ -269,7 +269,7 @@ func (r *FT8BeaconReconciler) ensureStreamService(ctx context.Context, beacon *r
 		}
 		service.Labels = beaconLabels(beacon.Name, "ft8beacon-stream")
 		service.Spec.Selector = map[string]string{
-			nameLabelKey:     "hackrftransmitter",
+			nameLabelKey:     hackRFTransmitterName,
 			instanceLabelKey: beacon.Name,
 		}
 		service.Spec.Ports = []corev1.ServicePort{

@@ -26,6 +26,7 @@ rules:
 - apiGroups:
   - radio.frelon.se
   resources:
+  - cwbeacons
   - ft8beacons
   - hackrfreceivers
   - hackrftransmitters
@@ -42,6 +43,7 @@ rules:
 - apiGroups:
   - radio.frelon.se
   resources:
+  - cwbeacons/finalizers
   - ft8beacons/finalizers
   - hackrfreceivers/finalizers
   - hackrftransmitters/finalizers
@@ -52,6 +54,7 @@ rules:
 - apiGroups:
   - radio.frelon.se
   resources:
+  - cwbeacons/status
   - ft8beacons/status
   - hackrfreceivers/status
   - hackrftransmitters/status

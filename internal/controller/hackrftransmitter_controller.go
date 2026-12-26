@@ -163,7 +163,7 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 	commonArgs := []string{
 		"--frequency", strconv.FormatInt(transmitter.Spec.Frequency.Value(), 10),
 		"--sample-rate", strconv.FormatInt(sampleRate, 10),
-		"--tx-gain", strconv.FormatInt(txGain, 10),
+		txGainFlag, strconv.FormatInt(txGain, 10),
 	}
 
 	switch {
@@ -196,7 +196,7 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 	pod.Name = transmitter.Name
 	pod.Namespace = transmitter.Namespace
 	pod.Labels = map[string]string{
-		"app.kubernetes.io/name":       "hackrftransmitter",
+		"app.kubernetes.io/name":       hackRFTransmitterName,
 		"app.kubernetes.io/instance":   transmitter.Name,
 		"app.kubernetes.io/managed-by": "k8s-radio",
 	}
@@ -307,6 +307,6 @@ func (r *HackRFTransmitterReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&radiov1beta1.HackRFTransmitter{}).
 		Owns(&corev1.Pod{}).
-		Named("hackrftransmitter").
+		Named(hackRFTransmitterName).
 		Complete(r)
 }

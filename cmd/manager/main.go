@@ -220,6 +220,10 @@ func main() {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "FT8Beacon")
 			os.Exit(1)
 		}
+		if err := webhookv1beta1.SetupCWBeaconWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "CWBeacon")
+			os.Exit(1)
+		}
 	}
 	if err := (&controller.FT8BeaconReconciler{
 		Client: mgr.GetClient(),
@@ -227,6 +231,14 @@ func main() {
 		Image:  os.Getenv("FT8BEACON_IMG"),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "ft8beacon")
+		os.Exit(1)
+	}
+	if err := (&controller.CWBeaconReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+		Image:  os.Getenv("CWBEACON_IMG"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "cwbeacon")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder

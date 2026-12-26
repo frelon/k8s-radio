@@ -135,6 +135,28 @@ spec:
 
 The FT8 modulator uses the in-repo `internal/ft8` package for message encoding, LDPC, tone generation, and waveform synthesis; no external FT8 encoder is required.
 
+## CW beacon
+
+A `CWBeacon` transmits the text in `spec.message` as Morse code. A dedicated modulator Pod generates signed 8-bit I/Q samples and streams them to a child `HackRFTransmitter`; the message is repeated with a word gap between transmissions.
+
+```yml
+apiVersion: radio.frelon.se/v1beta1
+kind: CWBeacon
+metadata:
+  name: cwbeacon-sample
+spec:
+  frequency: "144M"
+  message: "CQ K1ABC"
+  sampleRate: "2M"
+  txGain: "0"
+  audioFrequency: 700
+  wordsPerMinute: 20
+```
+
+`frequency` is the HackRF center frequency and `audioFrequency` is the CW tone offset above it. A zero tone offset produces on-off keying at the center frequency. `sampleRate` defaults to 2 MHz (2–20 MHz is supported), `txGain` defaults to 0 dB, `audioFrequency` defaults to 700 Hz, and `wordsPerMinute` defaults to 20 (1–100 WPM is supported). Letters, digits, spaces, and common Morse punctuation are accepted. Set `CWBEACON_IMG` to override the default `cwbeacon:dev` modulator image.
+
+The beacon owns the child transmitter, stream Service, and modulator Pod. The modulator uses the in-repo `internal/cw` package for Morse encoding, timing, and IQ modulation; no external CW encoder is required.
+
 A sample `Sweep` scans a HackRF One across the FM broadcast band at 100 kHz resolution for
 five minutes and prints a CSV spectrum line for every tuned band to the container logs. The
 controller requests one `frelon.se/hackrf` device, so sweeping holds the radio exclusively.

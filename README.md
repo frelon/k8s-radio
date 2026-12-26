@@ -36,6 +36,8 @@ spec:
     protocol: TCP
 ```
 
+At manager startup, the controller reads the host's `/etc/group` through a read-only mount and looks up the `rtlsdr` group. When found, its GID is added to RTL receiver Pods as a supplemental group so non-root USB access works with the host's device permissions. If the group or group file is unavailable, the manager logs a warning and continues without a supplemental group.
+
 A sample `HackRFReceiver` tunes a HackRF One to 100 MHz at 2 MS/s and exposes its receive-only I/Q stream on host-port 1235. The controller requests one `frelon.se/hackrf` device, allowing the HackRF device-plugin to allocate the USB device to the streaming Pod.
 
 ```yml
@@ -103,6 +105,35 @@ spec:
 > **WARNING**: Transmitting on radio frequencies is regulated. You are responsible for making
 > sure you are licensed and permitted to use the selected frequency and power in your
 > jurisdiction. The default `txGain` of 0 dB keeps transmissions low-power by default.
+
+## FT8 beacon
+
+An `FT8Beacon` assembles a standard FT8 message from structured spec fields, modulates it in a dedicated Pod, and streams signed 8-bit I/Q samples to a child `HackRFTransmitter`. Transmissions repeat in FT8's 15-second slots; no large IQ file is stored in a `ConfigMap`.
+
+```yml
+apiVersion: radio.frelon.se/v1beta1
+kind: FT8Beacon
+metadata:
+  name: ft8beacon-sample
+spec:
+  frequency: "144M"
+  callsign: "K1ABC"
+  gridLocator: "FN42"
+  message: CQ
+  sampleRate: "2M"
+  txGain: "0"
+  audioFrequency: 1500
+```
+
+`frequency` is the HackRF center frequency and `audioFrequency` is the FT8 audio offset above it. `callsign` and `gridLocator` are required. `message` defaults to `CQ` and can also be `QSO`, `RR73`, or `73`:
+
+- `CQ` transmits `CQ <callsign> <gridLocator>`.
+- `QSO` requires `recipientCallsign` and `report`, and transmits `<callsign> <recipientCallsign> <report>`.
+- `RR73` and `73` require `recipientCallsign` and transmit `<recipientCallsign> <callsign> RR73` or `<recipientCallsign> <callsign> 73`.
+
+`sampleRate` defaults to 2 MHz (2–20 MHz is supported), `txGain` defaults to 0 dB, and `audioFrequency` defaults to 1500 Hz. Set `FT8BEACON_IMG` to override the default `ft8beacon:dev` modulator image. The beacon owns the child transmitter, stream Service, and modulator Pod, so deleting the beacon cleans them up through Kubernetes garbage collection.
+
+The FT8 modulator uses the in-repo `internal/ft8` package for message encoding, LDPC, tone generation, and waveform synthesis; no external FT8 encoder is required.
 
 A sample `Sweep` scans a HackRF One across the FM broadcast band at 100 kHz resolution for
 five minutes and prints a CSV spectrum line for every tuned band to the container logs. The

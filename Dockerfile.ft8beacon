@@ -1,0 +1,17 @@
+# Build the FT8 modulator binary
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
+ARG TARGETOS
+ARG TARGETARCH
+
+WORKDIR /workspace
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd/ft8beacon/ cmd/ft8beacon/
+COPY internal/ft8/ internal/ft8/
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o /ft8-beacon ./cmd/ft8beacon
+
+FROM gcr.io/distroless/static:nonroot
+COPY --from=builder /ft8-beacon /usr/local/bin/ft8-beacon
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/ft8-beacon"]

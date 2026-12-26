@@ -48,6 +48,9 @@ type RtlSdrReceiverReconciler struct {
 	Scheme *runtime.Scheme
 
 	Image string
+
+	// SupplementalGroups contains the host RTL-SDR group's GID, when available.
+	SupplementalGroups []int64
 }
 
 // +kubebuilder:rbac:groups=radio.frelon.se,resources=rtlsdrreceivers,verbs=get;list;watch;create;update;patch;delete
@@ -119,7 +122,7 @@ func (r *RtlSdrReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radiov1beta1.RtlSdrReceiver, pod *corev1.Pod) error {
 	args := []string{"-a", "0.0.0.0"}
 	if receiver.Spec.Frequency != nil {
-		args = append(args, "-f", receiver.Spec.Frequency.String())
+		args = append(args, "-f", strconv.FormatInt(receiver.Spec.Frequency.Value(), 10))
 	}
 
 	listenPort := 1234
@@ -131,7 +134,9 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 
 	args = append(args, "-p", strconv.Itoa(listenPort))
 
-	t := true
+	runAsNonRoot := true
+	readOnlyRootFilesystem := true
+	allowPrivilegeEscalation := false
 	userID := int64(65532)
 
 	image := r.Image
@@ -155,12 +160,23 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 					},
 				},
 				SecurityContext: &corev1.SecurityContext{
-					RunAsNonRoot:           &t,
-					ReadOnlyRootFilesystem: &t,
-					RunAsUser:              &userID,
+					// Run the receiver as an unprivileged user. USB device-node
+					// permissions must allow this user to open the allocated device.
+					RunAsNonRoot:             &runAsNonRoot,
+					RunAsUser:                &userID,
+					ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
+					AllowPrivilegeEscalation: &allowPrivilegeEscalation,
+					Capabilities: &corev1.Capabilities{
+						Drop: []corev1.Capability{dropAllCapability},
+					},
 				},
 			},
 		},
+	}
+	if len(r.SupplementalGroups) > 0 {
+		pod.Spec.SecurityContext = &corev1.PodSecurityContext{
+			SupplementalGroups: append([]int64(nil), r.SupplementalGroups...),
+		}
 	}
 
 	if err := controllerutil.SetControllerReference(receiver, pod, r.Scheme); err != nil {

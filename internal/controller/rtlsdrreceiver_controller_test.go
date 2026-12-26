@@ -91,6 +91,10 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: receiverLookupKey})
 			Expect(err).To(Succeed())
 
+			pod := &corev1.Pod{}
+			Expect(k8sClient.Get(ctx, receiverLookupKey, pod)).To(Succeed())
+			Expect(pod.Spec.Containers[0].Args).To(ContainElement("101900000"))
+
 			// By("By checking that the RtlSdrReceiver has the correct pod reference")
 			// Eventually(func() (string, error) {
 			// 	err := k8sClient.Get(ctx, receiverLookupKey, createdReceiver)
@@ -126,8 +130,9 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 
 			By("By running the reconciler without a configured image")
 			reconciler := RtlSdrReceiverReconciler{
-				Client: k8sClient,
-				Scheme: scheme,
+				Client:             k8sClient,
+				Scheme:             scheme,
+				SupplementalGroups: []int64{462},
 			}
 			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: receiverLookupKey})
 			Expect(err).To(Succeed())
@@ -137,6 +142,20 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 			Expect(k8sClient.Get(ctx, receiverLookupKey, pod)).Should(Succeed())
 			Expect(pod.Spec.Containers).To(HaveLen(1))
 			Expect(pod.Spec.Containers[0].Image).Should(Equal(RtlSdrDefaultImage))
+			securityContext := pod.Spec.Containers[0].SecurityContext
+			Expect(securityContext).NotTo(BeNil())
+			Expect(securityContext.RunAsUser).NotTo(BeNil())
+			Expect(*securityContext.RunAsUser).To(Equal(int64(65532)))
+			Expect(securityContext.RunAsNonRoot).NotTo(BeNil())
+			Expect(*securityContext.RunAsNonRoot).To(BeTrue())
+			Expect(securityContext.ReadOnlyRootFilesystem).NotTo(BeNil())
+			Expect(*securityContext.ReadOnlyRootFilesystem).To(BeTrue())
+			Expect(securityContext.AllowPrivilegeEscalation).NotTo(BeNil())
+			Expect(*securityContext.AllowPrivilegeEscalation).To(BeFalse())
+			Expect(securityContext.Capabilities).NotTo(BeNil())
+			Expect(securityContext.Capabilities.Drop).To(Equal([]corev1.Capability{"ALL"}))
+			Expect(pod.Spec.SecurityContext).NotTo(BeNil())
+			Expect(pod.Spec.SecurityContext.SupplementalGroups).To(Equal([]int64{462}))
 
 			By("By checking that the receiver status references the Pod")
 			createdReceiver := &radiov1.RtlSdrReceiver{}

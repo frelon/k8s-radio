@@ -165,10 +165,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	rtlSdrSupplementalGroups := discoverRtlSdrSupplementalGroups(defaultRtlSdrGroupFile)
 	if err := (&controller.RtlSdrReceiverReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		Image:  os.Getenv("RTLSDR_IMG"),
+		Client:             mgr.GetClient(),
+		Scheme:             mgr.GetScheme(),
+		Image:              os.Getenv("RTLSDR_IMG"),
+		SupplementalGroups: rtlSdrSupplementalGroups,
 	}).SetupWithManager(context.Background(), mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "rtlsdrreceiver")
 		os.Exit(1)
@@ -214,6 +216,18 @@ func main() {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "Sweep")
 			os.Exit(1)
 		}
+		if err := webhookv1beta1.SetupFT8BeaconWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "FT8Beacon")
+			os.Exit(1)
+		}
+	}
+	if err := (&controller.FT8BeaconReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+		Image:  os.Getenv("FT8BEACON_IMG"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "ft8beacon")
+		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
 

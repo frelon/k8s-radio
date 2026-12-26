@@ -8,6 +8,7 @@ rules:
   - ""
   resources:
   - pods
+  - services
   verbs:
   - create
   - delete
@@ -25,6 +26,7 @@ rules:
 - apiGroups:
   - radio.frelon.se
   resources:
+  - ft8beacons
   - hackrfreceivers
   - hackrftransmitters
   - rtlsdrreceivers
@@ -40,6 +42,7 @@ rules:
 - apiGroups:
   - radio.frelon.se
   resources:
+  - ft8beacons/finalizers
   - hackrfreceivers/finalizers
   - hackrftransmitters/finalizers
   - rtlsdrreceivers/finalizers
@@ -49,6 +52,7 @@ rules:
 - apiGroups:
   - radio.frelon.se
   resources:
+  - ft8beacons/status
   - hackrfreceivers/status
   - hackrftransmitters/status
   - rtlsdrreceivers/status

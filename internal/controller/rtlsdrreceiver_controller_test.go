@@ -130,8 +130,9 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 
 			By("By running the reconciler without a configured image")
 			reconciler := RtlSdrReceiverReconciler{
-				Client: k8sClient,
-				Scheme: scheme,
+				Client:             k8sClient,
+				Scheme:             scheme,
+				SupplementalGroups: []int64{462},
 			}
 			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: receiverLookupKey})
 			Expect(err).To(Succeed())
@@ -153,6 +154,8 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 			Expect(*securityContext.AllowPrivilegeEscalation).To(BeFalse())
 			Expect(securityContext.Capabilities).NotTo(BeNil())
 			Expect(securityContext.Capabilities.Drop).To(Equal([]corev1.Capability{"ALL"}))
+			Expect(pod.Spec.SecurityContext).NotTo(BeNil())
+			Expect(pod.Spec.SecurityContext.SupplementalGroups).To(Equal([]int64{462}))
 
 			By("By checking that the receiver status references the Pod")
 			createdReceiver := &radiov1.RtlSdrReceiver{}

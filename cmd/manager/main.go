@@ -165,10 +165,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	rtlSdrSupplementalGroups := discoverRtlSdrSupplementalGroups(defaultRtlSdrGroupFile)
 	if err := (&controller.RtlSdrReceiverReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		Image:  os.Getenv("RTLSDR_IMG"),
+		Client:             mgr.GetClient(),
+		Scheme:             mgr.GetScheme(),
+		Image:              os.Getenv("RTLSDR_IMG"),
+		SupplementalGroups: rtlSdrSupplementalGroups,
 	}).SetupWithManager(context.Background(), mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "rtlsdrreceiver")
 		os.Exit(1)

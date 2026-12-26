@@ -48,6 +48,9 @@ type RtlSdrReceiverReconciler struct {
 	Scheme *runtime.Scheme
 
 	Image string
+
+	// SupplementalGroups contains the host RTL-SDR group's GID, when available.
+	SupplementalGroups []int64
 }
 
 // +kubebuilder:rbac:groups=radio.frelon.se,resources=rtlsdrreceivers,verbs=get;list;watch;create;update;patch;delete
@@ -169,6 +172,11 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 				},
 			},
 		},
+	}
+	if len(r.SupplementalGroups) > 0 {
+		pod.Spec.SecurityContext = &corev1.PodSecurityContext{
+			SupplementalGroups: append([]int64(nil), r.SupplementalGroups...),
+		}
 	}
 
 	if err := controllerutil.SetControllerReference(receiver, pod, r.Scheme); err != nil {

@@ -36,6 +36,8 @@ spec:
     protocol: TCP
 ```
 
+At manager startup, the controller reads the host's `/etc/group` through a read-only mount and looks up the `rtlsdr` group. When found, its GID is added to RTL receiver Pods as a supplemental group so non-root USB access works with the host's device permissions. If the group or group file is unavailable, the manager logs a warning and continues without a supplemental group.
+
 A sample `HackRFReceiver` tunes a HackRF One to 100 MHz at 2 MS/s and exposes its receive-only I/Q stream on host-port 1235. The controller requests one `frelon.se/hackrf` device, allowing the HackRF device-plugin to allocate the USB device to the streaming Pod.
 
 ```yml

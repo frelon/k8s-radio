@@ -114,12 +114,12 @@ lint-config: golangci-lint ## Verify golangci-lint linter configuration
 
 .PHONY: build
 build: manifests generate fmt vet ## Build manager binary.
-	go build -o bin/manager cmd/manager/main.go
+	go build -o bin/manager ./cmd/manager
 	go build -o bin/device-plugin cmd/device-plugin/main.go
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
-	go run ./cmd/manager/main.go
+	go run ./cmd/manager
 
 .PHONY: docker-build
 docker-build: ## Build docker image with the manager.

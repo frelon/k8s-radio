@@ -74,13 +74,22 @@ func EnsureRadioResources(
 			if err := c.Delete(ctx, currentPod); err != nil && !apierrors.IsNotFound(err) {
 				return nil, false, fmt.Errorf("delete replaced radio Pod: %w", err)
 			}
+			if templateExists {
+				if err := c.Delete(ctx, currentTemplate); err != nil && !apierrors.IsNotFound(err) {
+					return nil, false, fmt.Errorf("delete replaced radio ResourceClaimTemplate: %w", err)
+				}
+			}
+			// A live Pod must be fully removed before its replacement is created.
+			return nil, false, nil
 		}
 		if templateExists {
 			if err := c.Delete(ctx, currentTemplate); err != nil && !apierrors.IsNotFound(err) {
 				return nil, false, fmt.Errorf("delete replaced radio ResourceClaimTemplate: %w", err)
 			}
+			// With no Pod using the old template, it is safe to replace it in
+			// this reconciliation rather than waiting for another event.
+			templateExists = false
 		}
-		return nil, false, nil
 	}
 
 	if !templateExists {

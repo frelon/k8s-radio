@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -83,9 +84,13 @@ var _ = Describe("HackRFTransmitter controller", func() {
 		pod.Name = transmitterName
 		pod.Namespace = transmitterNamespace
 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, pod))).To(Succeed())
+		template := &resourcev1.ResourceClaimTemplate{}
+		template.Name = transmitterName
+		template.Namespace = transmitterNamespace
+		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, template))).To(Succeed())
 	})
 
-	It("creates one owned streaming Pod wired to the HackRF device-plugin", func() {
+	It("creates one owned streaming Pod wired to a HackRF DRA claim", func() {
 		Expect(k8sClient.Create(ctx, transmitter)).To(Succeed())
 		reconcileTransmitter()
 
@@ -106,11 +111,19 @@ var _ = Describe("HackRFTransmitter controller", func() {
 		Expect(container.Ports[0].ContainerPort).To(Equal(int32(1234)))
 		Expect(container.VolumeMounts).To(BeEmpty())
 
-		device, ok := container.Resources.Limits[HackRFResourceName]
-		Expect(ok).To(BeTrue())
-		Expect(device.Value()).To(Equal(int64(1)))
-		_, ok = container.Resources.Limits[RtlSdrResourceName]
-		Expect(ok).To(BeFalse())
+		Expect(container.Resources.Limits).NotTo(HaveKey(HackRFResourceName))
+		Expect(container.Resources.Limits).NotTo(HaveKey(RtlSdrResourceName))
+		Expect(pod.Spec.ResourceClaims).To(HaveLen(1))
+		Expect(pod.Spec.ResourceClaims[0].ResourceClaimTemplateName).NotTo(BeNil())
+		Expect(*pod.Spec.ResourceClaims[0].ResourceClaimTemplateName).To(Equal(transmitterName))
+		Expect(container.Resources.Claims).To(Equal([]corev1.ResourceClaim{{Name: "radio", Request: "radio"}}))
+
+		template := &resourcev1.ResourceClaimTemplate{}
+		Expect(k8sClient.Get(ctx, transmitterKey, template)).To(Succeed())
+		request := template.Spec.Spec.Devices.Requests[0]
+		Expect(request.Exactly).NotTo(BeNil())
+		Expect(request.Exactly.DeviceClassName).To(Equal("hackrf.frelon.se"))
+		Expect(request.Exactly.Selectors).NotTo(BeEmpty())
 
 		Expect(container.SecurityContext).NotTo(BeNil())
 		Expect(container.SecurityContext.RunAsUser).NotTo(BeNil())

@@ -10,6 +10,7 @@ import (
 	"github.com/frelon/k8s-radio/device-plugin/usb"
 	draapi "github.com/frelon/k8s-radio/internal/dra"
 	resourcev1 "k8s.io/api/resource/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/dynamic-resource-allocation/resourceslice"
 )
 
@@ -108,11 +109,19 @@ func metadataAttributes(attributes map[resourcev1.QualifiedName]resourcev1.Devic
 func deviceName(device *usb.Device, deviceType draapi.DeviceType) string {
 	identity := device.Serial
 	if identity == "" {
+		// Without a serial, the USB port is the only stable identity available.
 		identity = fmt.Sprintf("%d-%d", device.Bus, device.Dev)
 	}
-	base := sanitizeDeviceName(string(deviceType) + "-" + identity)
-	hashInput := fmt.Sprintf("%s/%d/%d", identity, device.Bus, device.Dev)
-	sum := sha256.Sum256([]byte(hashInput))
+	base := string(deviceType) + "-" + identity
+	if len(validation.IsDNS1123Label(base)) == 0 {
+		// Preserve the simple, stable name whenever it is already valid.
+		return base
+	}
+
+	// Unsafe or overlong identities need a deterministic suffix. Hash only
+	// the serial (or port fallback), never bus/dev numbers for serial devices.
+	base = sanitizeDeviceName(base)
+	sum := sha256.Sum256([]byte(identity))
 	suffix := hex.EncodeToString(sum[:4])
 	maxBaseLength := 63 - len(suffix) - 1
 	if len(base) > maxBaseLength {

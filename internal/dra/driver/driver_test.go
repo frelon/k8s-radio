@@ -14,6 +14,7 @@ import (
 	resourcev1 "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/dynamic-resource-allocation/kubeletplugin"
 	"tags.cncf.io/container-device-interface/pkg/cdi"
 	specs "tags.cncf.io/container-device-interface/specs-go"
@@ -177,6 +178,28 @@ func TestStringAttributeHashesLongValues(t *testing.T) {
 	}
 }
 
+func TestDeviceNamePreservesSafeSerial(t *testing.T) {
+	if got := deviceName(&usb.Device{Serial: "abc-123"}, draapi.DeviceTypeHackRF); got != "hackrf-abc-123" {
+		t.Fatalf("safe serial name = %q", got)
+	}
+}
+
+func TestDeviceNameDistinguishesSanitizationCollisions(t *testing.T) {
+	underscore := deviceName(&usb.Device{Serial: "a_b"}, draapi.DeviceTypeHackRF)
+	dash := deviceName(&usb.Device{Serial: "a-b"}, draapi.DeviceTypeHackRF)
+	if underscore == dash {
+		t.Fatalf("distinct serials produced the same name %q", underscore)
+	}
+}
+
+func TestDeviceNameStableAcrossUSBReenumeration(t *testing.T) {
+	first := deviceName(&usb.Device{Serial: "stable-serial", Bus: 1, Dev: 2}, draapi.DeviceTypeHackRF)
+	second := deviceName(&usb.Device{Serial: "stable-serial", Bus: 9, Dev: 9}, draapi.DeviceTypeHackRF)
+	if first != second {
+		t.Fatalf("serial-based name changed across reenumeration: %q != %q", first, second)
+	}
+}
+
 func TestSanitizeDeviceName(t *testing.T) {
 	if got := sanitizeDeviceName("HackRF Serial_One"); got != "hackrf-serial-one" {
 		t.Fatalf("sanitized name = %q", got)
@@ -208,7 +231,7 @@ func TestRefreshDevicesAllowsMissingSerial(t *testing.T) {
 		"sys/bus/usb/devices/1-1/busnum":    {Data: []byte("1\n")},
 		"sys/bus/usb/devices/1-1/devnum":    {Data: []byte("2\n")},
 	}
-	d, err := New(Options{Fsys: fsys, NodeName: "node-a", CDIDir: t.TempDir()})
+	d, err := New(Options{Fsys: fsys, KubeClient: fake.NewClientset(), NodeName: "node-a", CDIDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,10 +266,11 @@ func newTestDriver(t *testing.T, statePath string) *Driver {
 		"sys/bus/usb/devices/1-2/serial":    {Data: []byte("rtl one\n")},
 	}
 	d, err := New(Options{
-		Fsys:      fsys,
-		NodeName:  "node-a",
-		CDIDir:    t.TempDir(),
-		StatePath: statePath,
+		Fsys:       fsys,
+		KubeClient: fake.NewClientset(),
+		NodeName:   "node-a",
+		CDIDir:     t.TempDir(),
+		StatePath:  statePath,
 	})
 	if err != nil {
 		t.Fatal(err)

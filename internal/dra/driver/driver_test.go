@@ -109,8 +109,8 @@ func TestPrepareIsExclusiveAndUnprepareReleasesDevice(t *testing.T) {
 	}
 
 	_, err = d.UnprepareResourceClaims(t.Context(), []kubeletplugin.NamespacedObject{{
-		NamespacedName: types.NamespacedName{Namespace: claim.Namespace, Name: claim.Name},
-		UID:            claim.UID,
+		Namespace: claim.Namespace, Name: claim.Name,
+		UID: claim.UID,
 	}})
 	if err != nil {
 		t.Fatal(err)

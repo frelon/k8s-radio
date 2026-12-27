@@ -1,6 +1,6 @@
 # K8s radio
 
-An operator that exposes SDR devices to your kubernetes cluster using device-plugin.
+An operator that exposes SDR devices to your Kubernetes cluster using Dynamic Resource Allocation (DRA).
 
 ## Quickstart
 
@@ -10,7 +10,7 @@ This will:
 - Build the container images
 - Load the images into the kind cluster
 - Install cert-manager (required by the admission webhooks)
-- Deploy the manager, device-plugin and sample receivers
+- Deploy the manager, DRA driver and sample receivers
 
 ```
 make cluster
@@ -38,7 +38,15 @@ spec:
 
 At manager startup, the controller reads the host's `/etc/group` through a read-only mount and looks up the `rtlsdr` and `hackrf` groups. When found, the corresponding GID is added to the relevant receiver, transmitter, and sweep Pods as a supplemental group so non-root USB access works with the host's udev device permissions. If a group or the group file is unavailable, the manager logs a warning and continues without that supplemental group.
 
-A sample `HackRFReceiver` tunes a HackRF One to 100 MHz at 2 MS/s and exposes its receive-only I/Q stream on host-port 1235. The controller requests one `frelon.se/hackrf` device, allowing the HackRF device-plugin to allocate the USB device to the streaming Pod.
+## DRA allocation
+
+The default deployment uses Kubernetes DRA rather than the legacy device-plugin allocator. It requires Kubernetes 1.38 or later, DRA enabled on the control plane and kubelets, and a container runtime with CDI support. The `dra-driver` DaemonSet discovers HackRF and RTL-SDR USB devices, publishes `ResourceSlice` objects, and prepares exclusive CDI access for each allocated Pod.
+
+Each radio-owning custom resource creates an owned `ResourceClaimTemplate` and references it from its Pod. Hardware-specific resources request their corresponding DeviceClass. A common demodulator can use a prioritized `firstAvailable` request to select HackRF first and RTL-SDR second when both are compatible. Allocation is decided per Pod by the scheduler; an existing Pod is not migrated when devices change.
+
+Device allocation is **exclusive**. Frequency-based sharing, shared raw USB claims, and an IQ broker or proxy are not implemented. Multiple listeners must use separate radios until that functionality is added.
+
+A sample `HackRFReceiver` tunes a HackRF One to 100 MHz at 2 MS/s and exposes its receive-only I/Q stream on host-port 1235. The controller creates a DRA ResourceClaimTemplate for one HackRF device, allowing the scheduler to allocate the USB device exclusively to the streaming Pod.
 
 ```yml
 apiVersion: radio.frelon.se/v1beta1
@@ -56,7 +64,7 @@ spec:
 
 `frequency` is required. `sampleRate` defaults to 10 MHz, and the receiver listens on TCP port 1234 when `port` is omitted. The runtime defaults to 32 dB LNA gain and 20 dB VGA gain. Set `HACKRF_IMG` to override the default `hackrf:dev` streaming image.
 
-A sample `HackRFTransmitter` tunes a HackRF One to 100 MHz at 2 MS/s and transmits raw I/Q samples pushed by a client over TCP. The controller requests one `frelon.se/hackrf` device; since the HackRF One is half-duplex, only one receiver or transmitter Pod can hold a given radio at a time.
+A sample `HackRFTransmitter` tunes a HackRF One to 100 MHz at 2 MS/s and transmits raw I/Q samples pushed by a client over TCP. The controller claims one HackRF device through DRA; since the HackRF One is half-duplex, only one receiver or transmitter Pod can hold a given radio at a time.
 
 ```yml
 apiVersion: radio.frelon.se/v1beta1
@@ -159,7 +167,7 @@ The beacon owns the child transmitter, stream Service, and modulator Pod. The mo
 
 A sample `Sweep` scans a HackRF One across the FM broadcast band at 100 kHz resolution for
 five minutes and prints a CSV spectrum line for every tuned band to the container logs. The
-controller requests one `frelon.se/hackrf` device, so sweeping holds the radio exclusively.
+controller claims one HackRF device through DRA, so sweeping holds the radio exclusively.
 
 ```yml
 apiVersion: radio.frelon.se/v1beta1
@@ -178,7 +186,7 @@ spec:
   duration: "5m"
 ```
 
-The same Sweeps work with an RTL-SDR and hold one `frelon.se/rtl-sdr` device instead. `binWidth`
+The same Sweeps work with an RTL-SDR and claim one RTL-SDR device through DRA instead. `binWidth`
 is the only knob controlling resolution: `rtl_power` receives the requested bin directly, while
 `hackrf_sweep` derives its FFT grouping from it.
 

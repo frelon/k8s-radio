@@ -9,7 +9,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	resourcev1 "k8s.io/api/resource/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const (
@@ -17,8 +16,9 @@ const (
 	// families. DeviceClass selectors distinguish their capabilities.
 	DriverName = "radio.frelon.se"
 
-	HackRFDeviceClass = "hackrf.frelon.se"
-	RtlSdrDeviceClass = "rtl-sdr.frelon.se"
+	// DeviceClass names include the namePrefix applied by config/default.
+	HackRFDeviceClass = "k8s-radio-hackrf.frelon.se"
+	RtlSdrDeviceClass = "k8s-radio-rtl-sdr.frelon.se"
 	RadioClaimName    = "radio"
 	AttributeDomain   = "frelon.se"
 	TypeAttribute     = "frelon.se/type"
@@ -114,14 +114,10 @@ func AutoRequest(requirements Requirements) resourcev1.DeviceRequest {
 // NewResourceClaimTemplate builds the namespaced template used by a radio Pod.
 func NewResourceClaimTemplate(name, namespace string, request resourcev1.DeviceRequest) *resourcev1.ResourceClaimTemplate {
 	return &resourcev1.ResourceClaimTemplate{
-		TypeMeta: metav1.TypeMeta{
-			APIVersion: resourcev1.SchemeGroupVersion.String(),
-			Kind:       "ResourceClaimTemplate",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: namespace,
-		},
+		APIVersion: resourcev1.SchemeGroupVersion.String(),
+		Kind:       "ResourceClaimTemplate",
+		Name:       name,
+		Namespace:  namespace,
 		Spec: resourcev1.ResourceClaimTemplateSpec{
 			Spec: resourcev1.ResourceClaimSpec{
 				Devices: resourcev1.DeviceClaim{

@@ -1,0 +1,8 @@
+resources:
+- driver.yaml
+- rbac.yaml
+- deviceclasses.yaml
+images:
+- name: dra-driver
+  newName: dra-driver
+  newTag: dev

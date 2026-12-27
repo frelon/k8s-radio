@@ -70,48 +70,90 @@ func EnsureRadioResources(
 	podNeedsReplacement := podExists && (currentPod.DeletionTimestamp != nil || currentPod.Annotations[RadioConfigHashAnnotation] != hash)
 	templateNeedsReplacement := templateExists && (currentTemplate.DeletionTimestamp != nil || currentTemplate.Annotations[RadioConfigHashAnnotation] != hash)
 	if podNeedsReplacement || templateNeedsReplacement {
-		if podExists {
-			if err := c.Delete(ctx, currentPod); err != nil && !apierrors.IsNotFound(err) {
-				return nil, false, fmt.Errorf("delete replaced radio Pod: %w", err)
-			}
-			if templateExists {
-				if err := c.Delete(ctx, currentTemplate); err != nil && !apierrors.IsNotFound(err) {
-					return nil, false, fmt.Errorf("delete replaced radio ResourceClaimTemplate: %w", err)
-				}
-			}
+		replaced, err := replaceRadioResources(ctx, c, currentPod, currentTemplate, podExists, templateExists)
+		if err != nil {
+			return nil, false, err
+		}
+		if replaced {
 			// A live Pod must be fully removed before its replacement is created.
 			return nil, false, nil
 		}
-		if templateExists {
-			if err := c.Delete(ctx, currentTemplate); err != nil && !apierrors.IsNotFound(err) {
-				return nil, false, fmt.Errorf("delete replaced radio ResourceClaimTemplate: %w", err)
-			}
-			// With no Pod using the old template, it is safe to replace it in
-			// this reconciliation rather than waiting for another event.
-			templateExists = false
-		}
+		// With no Pod using the old template, it is safe to replace it in
+		// this reconciliation rather than waiting for another event.
+		templateExists = false
 	}
 
 	if !templateExists {
-		if err := controllerutil.SetControllerReference(owner, template, scheme); err != nil {
-			return nil, false, fmt.Errorf("set ResourceClaimTemplate owner: %w", err)
-		}
-		if err := c.Create(ctx, template); err != nil {
-			return nil, false, fmt.Errorf("create radio ResourceClaimTemplate: %w", err)
+		if err := createRadioTemplate(ctx, c, scheme, owner, template); err != nil {
+			return nil, false, err
 		}
 	}
 
 	if podExists {
 		return currentPod, true, nil
 	}
-
-	if err := controllerutil.SetControllerReference(owner, pod, scheme); err != nil {
-		return nil, false, fmt.Errorf("set radio Pod owner: %w", err)
-	}
-	if err := c.Create(ctx, pod); err != nil {
-		return nil, false, fmt.Errorf("create radio Pod: %w", err)
+	if err := createRadioPod(ctx, c, scheme, owner, pod); err != nil {
+		return nil, false, err
 	}
 	return pod, true, nil
+}
+
+func replaceRadioResources(
+	ctx context.Context,
+	c client.Client,
+	currentPod *corev1.Pod,
+	currentTemplate *resourcev1.ResourceClaimTemplate,
+	podExists, templateExists bool,
+) (bool, error) {
+	if podExists {
+		if err := c.Delete(ctx, currentPod); err != nil && !apierrors.IsNotFound(err) {
+			return false, fmt.Errorf("delete replaced radio Pod: %w", err)
+		}
+		if templateExists {
+			if err := c.Delete(ctx, currentTemplate); err != nil && !apierrors.IsNotFound(err) {
+				return false, fmt.Errorf("delete replaced radio ResourceClaimTemplate: %w", err)
+			}
+		}
+		return true, nil
+	}
+	if templateExists {
+		if err := c.Delete(ctx, currentTemplate); err != nil && !apierrors.IsNotFound(err) {
+			return false, fmt.Errorf("delete replaced radio ResourceClaimTemplate: %w", err)
+		}
+	}
+	return false, nil
+}
+
+func createRadioTemplate(
+	ctx context.Context,
+	c client.Client,
+	scheme *runtime.Scheme,
+	owner metav1.Object,
+	template *resourcev1.ResourceClaimTemplate,
+) error {
+	if err := controllerutil.SetControllerReference(owner, template, scheme); err != nil {
+		return fmt.Errorf("set ResourceClaimTemplate owner: %w", err)
+	}
+	if err := c.Create(ctx, template); err != nil {
+		return fmt.Errorf("create radio ResourceClaimTemplate: %w", err)
+	}
+	return nil
+}
+
+func createRadioPod(
+	ctx context.Context,
+	c client.Client,
+	scheme *runtime.Scheme,
+	owner metav1.Object,
+	pod *corev1.Pod,
+) error {
+	if err := controllerutil.SetControllerReference(owner, pod, scheme); err != nil {
+		return fmt.Errorf("set radio Pod owner: %w", err)
+	}
+	if err := c.Create(ctx, pod); err != nil {
+		return fmt.Errorf("create radio Pod: %w", err)
+	}
+	return nil
 }
 
 func radioConfigHash(template *resourcev1.ResourceClaimTemplate, pod *corev1.Pod) (string, error) {

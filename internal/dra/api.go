@@ -3,6 +3,8 @@
 package dra
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
@@ -62,6 +64,18 @@ type Requirements struct {
 	Transmit   bool
 	// Sweep uses the device's sweep-specific upper frequency capability.
 	Sweep bool
+}
+
+// HashID returns a short deterministic identifier for an opaque value.
+func HashID(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:4])
+}
+
+// PoolID returns the short identifier used to scope driver state and files to
+// one resource pool.
+func PoolID(poolName string) string {
+	return HashID(poolName)
 }
 
 // DeviceClassName returns the DeviceClass for a radio family.

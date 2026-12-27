@@ -9,6 +9,7 @@ import (
 
 	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/dynamic-resource-allocation/kubeletplugin"
 
 	draapi "github.com/frelon/k8s-radio/internal/dra"
@@ -22,12 +23,14 @@ type preparedDevice struct {
 	CDIFile     string                                `json:"cdiFile"`
 	HostPath    string                                `json:"hostPath"`
 	Attributes  map[string]resourcev1.DeviceAttribute `json:"attributes"`
+	Instance    string                                `json:"instance"`
 }
 
 type preparedClaim struct {
 	UID       types.UID        `json:"uid"`
 	Namespace string           `json:"namespace"`
 	Name      string           `json:"name"`
+	PoolName  string           `json:"poolName"`
 	Devices   []preparedDevice `json:"devices"`
 }
 
@@ -61,34 +64,8 @@ func (d *Driver) prepareClaim(claim *resourcev1.ResourceClaim) (kubeletplugin.Pr
 	defer d.mu.Unlock()
 
 	if existing := d.prepared[claim.UID]; existing != nil {
-		changed := false
-		for i := range existing.Devices {
-			device := &existing.Devices[i]
-			info, ok := d.devices[device.DeviceName]
-			if !ok {
-				return kubeletplugin.PrepareResult{}, fmt.Errorf("allocated device %q is no longer present", device.DeviceName)
-			}
-			if owner := d.deviceOwners[device.DeviceName]; owner != claim.UID {
-				return kubeletplugin.PrepareResult{}, fmt.Errorf("device %q is already prepared for another claim", device.DeviceName)
-			}
-
-			hostPath := info.usb.DevicePath()
-			attributes := metadataAttributes(info.attributes)
-			// Always rewrite the CDI file: the same serial can be reenumerated
-			// onto a different USB bus/device number while retaining its DRA name.
-			if err := writeCDIFile(device.CDIFile, device.CDIDeviceID, hostPath); err != nil {
-				return kubeletplugin.PrepareResult{}, fmt.Errorf("refresh CDI file %s: %w", device.CDIFile, err)
-			}
-			if device.HostPath != hostPath || !reflect.DeepEqual(device.Attributes, attributes) {
-				device.HostPath = hostPath
-				device.Attributes = attributes
-				changed = true
-			}
-		}
-		if changed {
-			if err := d.saveStateLocked(); err != nil {
-				return kubeletplugin.PrepareResult{}, fmt.Errorf("persist refreshed claim state: %w", err)
-			}
+		if err := d.refreshPreparedClaim(claim, existing); err != nil {
+			return kubeletplugin.PrepareResult{}, err
 		}
 		return prepareResult(existing), nil
 	}
@@ -111,7 +88,7 @@ func (d *Driver) prepareClaim(claim *resourcev1.ResourceClaim) (kubeletplugin.Pr
 		allocations = append(allocations, allocation)
 	}
 
-	prepared := &preparedClaim{UID: claim.UID, Namespace: claim.Namespace, Name: claim.Name}
+	prepared := &preparedClaim{UID: claim.UID, Namespace: claim.Namespace, Name: claim.Name, PoolName: d.poolName}
 	seen := map[string]bool{}
 	for i, allocation := range allocations {
 		info, ok := d.devices[allocation.Device]
@@ -126,16 +103,17 @@ func (d *Driver) prepareClaim(claim *resourcev1.ResourceClaim) (kubeletplugin.Pr
 		}
 		seen[allocation.Device] = true
 
-		uniqueName := fmt.Sprintf("radio-%s-%d", claim.UID, i)
-		cdiID := fmt.Sprintf("%s/radio=%s", draapi.DriverName, uniqueName)
+		instance := newInstanceID()
+		cdiID, cdiFile := d.newCDIIdentity(claim.UID, i, instance)
 		prepared.Devices = append(prepared.Devices, preparedDevice{
 			Request:     allocation.Request,
 			PoolName:    allocation.Pool,
 			DeviceName:  allocation.Device,
 			CDIDeviceID: cdiID,
-			CDIFile:     filepath.Join(d.cdiDir, fmt.Sprintf("%s_radio_%s.json", draapi.DriverName, uniqueName)),
+			CDIFile:     cdiFile,
 			HostPath:    info.usb.DevicePath(),
 			Attributes:  metadataAttributes(info.attributes),
+			Instance:    instance,
 		})
 	}
 
@@ -162,6 +140,9 @@ func (d *Driver) prepareClaim(claim *resourcev1.ResourceClaim) (kubeletplugin.Pr
 		}
 		return kubeletplugin.PrepareResult{}, fmt.Errorf("persist prepared claim state: %w", err)
 	}
+	if err := d.removeStaleCDIFilesLocked(claim.UID, prepared.Devices); err != nil {
+		return kubeletplugin.PrepareResult{}, err
+	}
 	return prepareResult(prepared), nil
 }
 
@@ -186,6 +167,79 @@ func (d *Driver) UnprepareResourceClaims(_ context.Context, claims []kubeletplug
 		results[claim.UID] = err
 	}
 	return results, nil
+}
+
+func (d *Driver) refreshPreparedClaim(claim *resourcev1.ResourceClaim, prepared *preparedClaim) error {
+	if prepared.PoolName == "" {
+		prepared.PoolName = d.poolName
+		if err := d.saveStateLocked(); err != nil {
+			return fmt.Errorf("persist claim pool: %w", err)
+		}
+	}
+	for i := range prepared.Devices {
+		if err := d.refreshPreparedDevice(claim, &prepared.Devices[i], i); err != nil {
+			return err
+		}
+	}
+	return d.removeStaleCDIFilesLocked(claim.UID, prepared.Devices)
+}
+
+func (d *Driver) refreshPreparedDevice(claim *resourcev1.ResourceClaim, device *preparedDevice, index int) error {
+	info, ok := d.devices[device.DeviceName]
+	if !ok {
+		return fmt.Errorf("allocated device %q is no longer present", device.DeviceName)
+	}
+	if owner := d.deviceOwners[device.DeviceName]; owner != claim.UID {
+		return fmt.Errorf("device %q is already prepared for another claim", device.DeviceName)
+	}
+
+	hostPath := info.usb.DevicePath()
+	attributes := metadataAttributes(info.attributes)
+	if device.HostPath == hostPath && device.Instance != "" {
+		if err := writeCDIFile(device.CDIFile, device.CDIDeviceID, hostPath); err != nil {
+			return fmt.Errorf("refresh CDI file %s: %w", device.CDIFile, err)
+		}
+		if !reflect.DeepEqual(device.Attributes, attributes) {
+			oldAttributes := device.Attributes
+			device.Attributes = attributes
+			if err := d.saveStateLocked(); err != nil {
+				device.Attributes = oldAttributes
+				return fmt.Errorf("persist refreshed attributes: %w", err)
+			}
+		}
+		return nil
+	}
+
+	oldDevice := *device
+	instance := newInstanceID()
+	cdiID, cdiFile := d.newCDIIdentity(claim.UID, index, instance)
+	if err := writeCDIFile(cdiFile, cdiID, hostPath); err != nil {
+		return fmt.Errorf("write rotated CDI file %s: %w", cdiFile, err)
+	}
+	device.Instance = instance
+	device.CDIDeviceID = cdiID
+	device.CDIFile = cdiFile
+	device.HostPath = hostPath
+	device.Attributes = attributes
+	if err := d.saveStateLocked(); err != nil {
+		*device = oldDevice
+		_ = os.Remove(cdiFile)
+		return fmt.Errorf("persist rotated CDI identity: %w", err)
+	}
+	return nil
+}
+
+func (d *Driver) newCDIIdentity(claimUID types.UID, index int, instance string) (string, string) {
+	poolID := draapi.PoolID(d.poolName)
+	instanceID := draapi.HashID(instance)
+	uniqueName := fmt.Sprintf("radio-%s-%d-%s", claimUID, index, instanceID)
+	cdiID := fmt.Sprintf("%s/radio=%s", draapi.DriverName, uniqueName)
+	fileName := fmt.Sprintf("%s_radio_%s_%s_%d_%s.json", draapi.DriverName, poolID, claimUID, index, instanceID)
+	return cdiID, filepath.Join(d.cdiDir, fileName)
+}
+
+func newInstanceID() string {
+	return string(uuid.NewUUID())
 }
 
 func prepareResult(prepared *preparedClaim) kubeletplugin.PrepareResult {

@@ -28,7 +28,6 @@ spec:
         args:
         - --host-root=/host
         - --cdi-dir=/var/run/cdi
-        - --state-path=/var/lib/kubelet/plugins/radio.frelon.se/prepared.json
         env:
         - name: NODE_NAME
           valueFrom:

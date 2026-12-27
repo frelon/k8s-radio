@@ -170,6 +170,13 @@ func TestPreparedStateSurvivesDriverRestart(t *testing.T) {
 	}
 }
 
+func TestStringAttributeHashesLongValues(t *testing.T) {
+	attribute := stringAttribute(strings.Repeat("x", 65))
+	if attribute.StringValue == nil || len(*attribute.StringValue) != 64 {
+		t.Fatalf("long attribute was not bounded: %#v", attribute)
+	}
+}
+
 func TestSanitizeDeviceName(t *testing.T) {
 	if got := sanitizeDeviceName("HackRF Serial_One"); got != "hackrf-serial-one" {
 		t.Fatalf("sanitized name = %q", got)

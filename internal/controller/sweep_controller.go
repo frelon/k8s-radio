@@ -218,6 +218,7 @@ func (r *SweepReconciler) podForSweep(sweep *radiov1beta1.Sweep) (*resourcev1.Re
 			Stop:  sweep.Spec.Range.Stop.Value(),
 		},
 		Receive: true,
+		Sweep:   true,
 	})
 	if err != nil {
 		return nil, nil, err

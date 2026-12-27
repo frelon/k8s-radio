@@ -42,6 +42,20 @@ func TestExactRequest(t *testing.T) {
 	}
 }
 
+func TestSweepRequestUsesSweepFrequencyCapability(t *testing.T) {
+	request, err := ExactRequest(DeviceTypeHackRF, Requirements{
+		Range: &FrequencyRange{Start: 6_000_000_000, Stop: 7_000_000_000},
+		Sweep: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expression := request.Exactly.Selectors[0].CEL.Expression
+	if !strings.Contains(expression, "maxSweepFrequency") {
+		t.Fatalf("sweep selector does not use sweep capability: %q", expression)
+	}
+}
+
 func TestAutoRequestUsesPrioritizedAlternatives(t *testing.T) {
 	request := AutoRequest(Requirements{Receive: true})
 	if len(request.FirstAvailable) != 2 {

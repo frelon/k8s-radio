@@ -17,24 +17,25 @@ const (
 	DriverName = "radio.frelon.se"
 
 	// DeviceClass names include the namePrefix applied by config/default.
-	HackRFDeviceClass = "k8s-radio-hackrf.frelon.se"
-	RtlSdrDeviceClass = "k8s-radio-rtl-sdr.frelon.se"
-	RadioClaimName    = "radio"
-	AttributeDomain   = "frelon.se"
-	TypeAttribute     = "frelon.se/type"
-	SerialAttribute   = "frelon.se/serial"
-	ModelAttribute    = "frelon.se/model"
-	MinFrequencyAttr  = "frelon.se/minFrequency"
-	MaxFrequencyAttr  = "frelon.se/maxFrequency"
-	MinSampleRateAttr = "frelon.se/minSampleRate"
-	MaxSampleRateAttr = "frelon.se/maxSampleRate"
-	RxCapableAttr     = "frelon.se/rxCapable"
-	TxCapableAttr     = "frelon.se/txCapable"
-	BusAttribute      = "frelon.se/bus"
-	DeviceAttribute   = "frelon.se/device"
-	DevicePathAttr    = "frelon.se/devicePath"
-	VendorIDAttr      = "frelon.se/vendorID"
-	ProductIDAttr     = "frelon.se/productID"
+	HackRFDeviceClass     = "k8s-radio-hackrf.frelon.se"
+	RtlSdrDeviceClass     = "k8s-radio-rtl-sdr.frelon.se"
+	RadioClaimName        = "radio"
+	AttributeDomain       = "frelon.se"
+	TypeAttribute         = "frelon.se/type"
+	SerialAttribute       = "frelon.se/serial"
+	ModelAttribute        = "frelon.se/model"
+	MinFrequencyAttr      = "frelon.se/minFrequency"
+	MaxFrequencyAttr      = "frelon.se/maxFrequency"
+	MaxSweepFrequencyAttr = "frelon.se/maxSweepFrequency"
+	MinSampleRateAttr     = "frelon.se/minSampleRate"
+	MaxSampleRateAttr     = "frelon.se/maxSampleRate"
+	RxCapableAttr         = "frelon.se/rxCapable"
+	TxCapableAttr         = "frelon.se/txCapable"
+	BusAttribute          = "frelon.se/bus"
+	DeviceAttribute       = "frelon.se/device"
+	DevicePathAttr        = "frelon.se/devicePath"
+	VendorIDAttr          = "frelon.se/vendorID"
+	ProductIDAttr         = "frelon.se/productID"
 )
 
 // DeviceType identifies a supported radio family.
@@ -60,6 +61,8 @@ type Requirements struct {
 	SampleRate *int64
 	Receive    bool
 	Transmit   bool
+	// Sweep uses the device's sweep-specific upper frequency capability.
+	Sweep bool
 }
 
 // DeviceClassName returns the DeviceClass for a radio family.
@@ -162,17 +165,21 @@ func capabilitySelectors(requirements Requirements) []resourcev1.DeviceSelector 
 		return fmt.Sprintf("device.attributes[%q].%s", AttributeDomain, name)
 	}
 
+	maxFrequencyAttribute := "maxFrequency"
+	if requirements.Sweep {
+		maxFrequencyAttribute = "maxSweepFrequency"
+	}
 	if requirements.Frequency != nil {
 		frequency := strconv.FormatInt(*requirements.Frequency, 10)
 		terms = append(terms,
 			attribute("minFrequency")+" <= "+frequency,
-			attribute("maxFrequency")+" >= "+frequency,
+			attribute(maxFrequencyAttribute)+" >= "+frequency,
 		)
 	}
 	if requirements.Range != nil {
 		terms = append(terms,
 			attribute("minFrequency")+" <= "+strconv.FormatInt(requirements.Range.Start, 10),
-			attribute("maxFrequency")+" >= "+strconv.FormatInt(requirements.Range.Stop, 10),
+			attribute(maxFrequencyAttribute)+" >= "+strconv.FormatInt(requirements.Range.Stop, 10),
 		)
 	}
 	if requirements.SampleRate != nil {

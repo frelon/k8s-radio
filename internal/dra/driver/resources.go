@@ -75,6 +75,7 @@ func attributesForDevice(device *usb.Device, deviceType draapi.DeviceType) map[r
 		attributes[draapi.ModelAttribute] = stringAttribute("HackRF One")
 		attributes[draapi.MinFrequencyAttr] = intAttribute(1_000_000)
 		attributes[draapi.MaxFrequencyAttr] = intAttribute(6_000_000_000)
+		attributes[draapi.MaxSweepFrequencyAttr] = intAttribute(7_250_000_000)
 		attributes[draapi.MinSampleRateAttr] = intAttribute(2_000_000)
 		attributes[draapi.MaxSampleRateAttr] = intAttribute(20_000_000)
 		attributes[draapi.TxCapableAttr] = boolAttribute(true)
@@ -82,6 +83,7 @@ func attributesForDevice(device *usb.Device, deviceType draapi.DeviceType) map[r
 		attributes[draapi.ModelAttribute] = stringAttribute("RTL-SDR")
 		attributes[draapi.MinFrequencyAttr] = intAttribute(24_000_000)
 		attributes[draapi.MaxFrequencyAttr] = intAttribute(1_766_000_000)
+		attributes[draapi.MaxSweepFrequencyAttr] = intAttribute(1_766_000_000)
 		attributes[draapi.MinSampleRateAttr] = intAttribute(250_000)
 		attributes[draapi.MaxSampleRateAttr] = intAttribute(3_200_000)
 	}

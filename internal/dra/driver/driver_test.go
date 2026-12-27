@@ -9,8 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/frelon/k8s-radio/device-plugin/usb"
 	draapi "github.com/frelon/k8s-radio/internal/dra"
+	"github.com/frelon/k8s-radio/internal/usb"
 	resourcev1 "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"

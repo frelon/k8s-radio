@@ -6,6 +6,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -34,6 +35,7 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+	utilruntime.Must(resourcev1.AddToScheme(scheme))
 	utilruntime.Must(radiov1.AddToScheme(scheme))
 
 	Context("When updating RtlSdrReceiver Status", func() {
@@ -181,29 +183,21 @@ var _ = Describe("RtlSdrReceiver controller", func() {
 
 			receiverLookupKey := types.NamespacedName{Name: PendingReceiverName, Namespace: ReceiverNamespace}
 
-			By("By creating a pending Pod before the reconciler runs")
-			pod := &corev1.Pod{
-				Name:      PendingReceiverName,
-				Namespace: ReceiverNamespace,
-				Spec: corev1.PodSpec{
-					Containers: []corev1.Container{
-						{
-							Name:  "receiver",
-							Image: RtlSdrDefaultImage,
-						},
-					},
-				},
-			}
-			Expect(k8sClient.Create(ctx, pod)).Should(Succeed())
-			pod.Status.Phase = corev1.PodPending
-			Expect(k8sClient.Status().Update(ctx, pod)).Should(Succeed())
-
-			By("By running the reconciler without a configured image")
+			By("By creating the Pod through the reconciler")
 			reconciler := RtlSdrReceiverReconciler{
 				Client: k8sClient,
 				Scheme: scheme,
 			}
 			_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: receiverLookupKey})
+			Expect(err).To(Succeed())
+
+			pod := &corev1.Pod{}
+			Expect(k8sClient.Get(ctx, receiverLookupKey, pod)).To(Succeed())
+			pod.Status.Phase = corev1.PodPending
+			Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
+
+			By("By reconciling the existing pending Pod")
+			_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: receiverLookupKey})
 			Expect(err).To(Succeed())
 
 			By("By checking that the receiver state is Waiting")

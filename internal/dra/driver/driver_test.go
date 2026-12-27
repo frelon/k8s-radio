@@ -144,12 +144,19 @@ func TestPreparedStateSurvivesDriverRestart(t *testing.T) {
 	if err := restarted.refreshDevices(); err != nil {
 		t.Fatal(err)
 	}
+	cdiFile := restarted.prepared[claim.UID].Devices[0].CDIFile
+	if err := os.Remove(cdiFile); err != nil {
+		t.Fatal(err)
+	}
 	results, err = restarted.PrepareResourceClaims(t.Context(), []*resourcev1.ResourceClaim{claim})
 	if err != nil || results[claim.UID].Err != nil {
 		t.Fatalf("prepare after restart failed: %v, %v", err, results[claim.UID].Err)
 	}
 	if len(results[claim.UID].Devices) != 1 {
 		t.Fatalf("state was not restored: %#v", results[claim.UID])
+	}
+	if _, err := os.Stat(cdiFile); err != nil {
+		t.Fatalf("CDI file was not restored: %v", err)
 	}
 }
 

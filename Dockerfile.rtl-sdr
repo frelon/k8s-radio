@@ -1,8 +1,13 @@
+# Tumbleweed is a rolling release, so its image cannot be pinned to a stable tag.
+# hadolint ignore=DL3007
 FROM registry.opensuse.org/opensuse/tumbleweed:latest AS build
 
+# Package versions must track the rolling Tumbleweed repositories.
+# hadolint ignore=DL3037
 RUN mkdir /sysroot && \
     zypper --gpg-auto-import-keys --installroot /sysroot refresh && \
-    zypper --non-interactive --installroot /sysroot install -y rtl-sdr
+    zypper --non-interactive --installroot /sysroot install -y rtl-sdr && \
+    zypper --non-interactive --installroot /sysroot clean
 
 FROM scratch AS final
 USER 65532:65532

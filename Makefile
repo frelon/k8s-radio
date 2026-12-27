@@ -98,18 +98,41 @@ cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
 	@$(KIND) delete cluster --name $(KIND_CLUSTER)
 
 GOLANGCI_LINT_VERSION ?= v2.15.0
+HADOLINT_VERSION ?= v2.17.0
 
 .PHONY: lint
-lint: golangci-lint ## Run golangci-lint linter & yamllint
+lint: golangci-lint hadolint ## Run Go and Dockerfile linters.
 	$(GOLANGCI_LINT) run
 
 .PHONY: lint-fix
-lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
+lint-fix: golangci-lint hadolint ## Run Go linter fixes and Dockerfile lint checks.
 	$(GOLANGCI_LINT) run --fix
 
 .PHONY: lint-config
 lint-config: golangci-lint ## Verify golangci-lint linter configuration
 	"$(GOLANGCI_LINT)" config verify
+
+.PHONY: hadolint
+hadolint: ## Run hadolint on Dockerfiles.
+	@mkdir -p "$(dir $(HADOLINT))"
+	@if [ ! -x "$(HADOLINT)" ] || ! "$(HADOLINT)" --version 2>/dev/null | grep -q "$(patsubst v%,%,$(HADOLINT_VERSION))"; then \
+		os="$$(uname -s | tr '[:upper:]' '[:lower:]')"; \
+		arch="$$(uname -m)"; \
+		case "$$arch" in \
+			x86_64|amd64) arch=x86_64 ;; \
+			aarch64|arm64) arch=arm64 ;; \
+			*) echo "Unsupported architecture: $$arch" >&2; exit 1 ;; \
+		esac; \
+		case "$$os" in \
+			linux|darwin) ;; \
+			*) echo "Unsupported operating system: $$os" >&2; exit 1 ;; \
+		esac; \
+		echo "Downloading hadolint $(HADOLINT_VERSION)"; \
+		curl -fsSL "https://github.com/hadolint/hadolint/releases/download/$(HADOLINT_VERSION)/hadolint-$$os-$$arch" -o "$(HADOLINT)".tmp; \
+		chmod +x "$(HADOLINT)".tmp; \
+		mv "$(HADOLINT)".tmp "$(HADOLINT)"; \
+	fi
+	$(HADOLINT) Dockerfile*
 
 ##@ Build
 
@@ -230,6 +253,7 @@ KUSTOMIZE ?= $(LOCALBIN)/kustomize
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint
+HADOLINT ?= $(LOCALBIN)/hadolint
 
 ## Tool Versions
 KUSTOMIZE_VERSION ?= v5.2.1

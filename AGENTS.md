@@ -1,5 +1,15 @@
 # k8s-radio - AI Agent Guide
 
+## Current Project Status
+
+- k8s-radio is a Kubernetes operator that exposes SDR devices to a cluster through device plugins.
+- The project uses the single-group layout with APIs in `radio.frelon.se/v1beta1` under `api/v1beta1`.
+- Implemented resources are `RtlSdrReceiver`, `HackRFReceiver`, `HackRFTransmitter`, `Sweep`, `FT8Beacon`, and `CWBeacon`.
+- The manager and device-plugin components support RTL-SDR and HackRF receivers and transmitters, spectrum sweeps, and FT8/CW beacon workflows.
+- Defaulting and validating webhooks are implemented for `HackRFTransmitter`, `Sweep`, `FT8Beacon`, and `CWBeacon`.
+
+**Pod security requirement:** All Pods must run with an appropriate `securityContext`, preferably as non-root (`runAsNonRoot: true`) and without Linux capabilities (drop all capabilities with `capabilities.drop: ["ALL"]`).
+
 ## Project Structure
 
 **Single-group layout (default):**

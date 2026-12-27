@@ -1,13 +1,20 @@
+# Tumbleweed is a rolling release, so its image cannot be pinned to a stable tag.
+# hadolint ignore=DL3007
 FROM registry.opensuse.org/opensuse/tumbleweed:latest AS build
 
+# Package versions must track the rolling Tumbleweed repositories.
+# hadolint ignore=DL3037
 RUN mkdir /sysroot && \
     zypper --gpg-auto-import-keys --installroot /sysroot refresh && \
-    zypper --non-interactive --installroot /sysroot install -y bash coreutils hackrf socat
+    zypper --non-interactive --installroot /sysroot install -y bash coreutils hackrf socat && \
+    zypper --non-interactive --installroot /sysroot clean
 
 FROM scratch AS final
 COPY --from=build /sysroot /
 COPY --chmod=0755 hack/hackrf-receiver /usr/local/bin/hackrf-receiver
 COPY --chmod=0755 hack/hackrf-transmitter /usr/local/bin/hackrf-transmitter
 
+# USB device nodes are root-owned; the controller drops all capabilities.
+# hadolint ignore=DL3002
 USER 0:0
 ENTRYPOINT ["/usr/local/bin/hackrf-receiver"]

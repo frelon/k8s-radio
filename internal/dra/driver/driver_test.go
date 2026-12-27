@@ -2,17 +2,21 @@ package driver
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/frelon/k8s-radio/device-plugin/usb"
 	draapi "github.com/frelon/k8s-radio/internal/dra"
 	resourcev1 "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/dynamic-resource-allocation/kubeletplugin"
+	"tags.cncf.io/container-device-interface/pkg/cdi"
+	specs "tags.cncf.io/container-device-interface/specs-go"
 )
 
 func TestRefreshDevicesPublishesCapabilities(t *testing.T) {
@@ -30,7 +34,7 @@ func TestRefreshDevicesPublishesCapabilities(t *testing.T) {
 	for _, device := range pool.Slices[0].Devices {
 		devices[device.Name] = device
 	}
-	hackRF := devices["hackrf-hackrf-one"]
+	hackRF := devices[hackRFTestName()]
 	if hackRF.Attributes[draapi.TypeAttribute].StringValue == nil ||
 		*hackRF.Attributes[draapi.TypeAttribute].StringValue != "hackrf" {
 		t.Fatalf("HackRF attributes = %#v", hackRF.Attributes)
@@ -41,7 +45,7 @@ func TestRefreshDevicesPublishesCapabilities(t *testing.T) {
 	if got := *hackRF.Attributes[draapi.MaxSweepFrequencyAttr].IntValue; got != 7_250_000_000 {
 		t.Fatalf("HackRF max sweep frequency = %d", got)
 	}
-	rtl := devices["rtl-sdr-rtl-one"]
+	rtl := devices[rtlSdrTestName()]
 	if got := *rtl.Attributes[draapi.MinFrequencyAttr].IntValue; got != 24_000_000 {
 		t.Fatalf("RTL-SDR min frequency = %d", got)
 	}
@@ -55,7 +59,7 @@ func TestPrepareIsExclusiveAndUnprepareReleasesDevice(t *testing.T) {
 	if err := d.refreshDevices(); err != nil {
 		t.Fatal(err)
 	}
-	deviceName := "hackrf-hackrf-one"
+	deviceName := hackRFTestName()
 	claim := testClaim("claim-1", deviceName)
 
 	results, err := d.PrepareResourceClaims(t.Context(), []*resourcev1.ResourceClaim{claim})
@@ -81,9 +85,15 @@ func TestPrepareIsExclusiveAndUnprepareReleasesDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var spec cdiSpec
+	var spec specs.Spec
 	if err := json.Unmarshal(data, &spec); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := cdi.ReadSpec(cdiFile, 0); err != nil {
+		t.Fatalf("generated CDI spec is invalid: %v", err)
+	}
+	if spec.Kind != "radio.frelon.se/radio" || spec.Version != "0.5.0" {
+		t.Fatalf("unexpected CDI identity: kind=%q version=%q", spec.Kind, spec.Version)
 	}
 	if len(spec.Devices) != 1 || len(spec.Devices[0].ContainerEdits.DeviceNodes) != 1 {
 		t.Fatalf("unexpected CDI spec: %#v", spec)
@@ -134,7 +144,7 @@ func TestPreparedStateSurvivesDriverRestart(t *testing.T) {
 	if err := d.refreshDevices(); err != nil {
 		t.Fatal(err)
 	}
-	claim := testClaim("claim-restart", "hackrf-hackrf-one")
+	claim := testClaim("claim-restart", hackRFTestName())
 	results, err := d.PrepareResourceClaims(t.Context(), []*resourcev1.ResourceClaim{claim})
 	if err != nil || results[claim.UID].Err != nil {
 		t.Fatalf("prepare failed: %v, %v", err, results[claim.UID].Err)
@@ -168,6 +178,47 @@ func TestSanitizeDeviceName(t *testing.T) {
 	if len(long) > 63 {
 		t.Fatalf("name is too long: %d", len(long))
 	}
+}
+
+func TestDriverResourcesSplitsLargeInventories(t *testing.T) {
+	d := newTestDriver(t, "")
+	d.devices = make(map[string]deviceInfo, 130)
+	for i := range 130 {
+		name := fmt.Sprintf("radio-%03d", i)
+		d.devices[name] = deviceInfo{name: name}
+	}
+	resources := d.driverResourcesLocked()
+	slices := resources.Pools["node-a"].Slices
+	if len(slices) != 2 || len(slices[0].Devices) != 128 || len(slices[1].Devices) != 2 {
+		t.Fatalf("unexpected slice sizes: %#v", slices)
+	}
+}
+
+func TestRefreshDevicesAllowsMissingSerial(t *testing.T) {
+	fsys := fstest.MapFS{
+		"sys/bus/usb/devices/1-1/idVendor":  {Data: []byte("1d50\n")},
+		"sys/bus/usb/devices/1-1/idProduct": {Data: []byte("6089\n")},
+		"sys/bus/usb/devices/1-1/busnum":    {Data: []byte("1\n")},
+		"sys/bus/usb/devices/1-1/devnum":    {Data: []byte("2\n")},
+	}
+	d, err := New(Options{Fsys: fsys, NodeName: "node-a", CDIDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.refreshDevices(); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.devices) != 1 {
+		t.Fatalf("devices = %d, want one device with a generated identity", len(d.devices))
+	}
+}
+
+func hackRFTestName() string {
+	return deviceName(&usb.Device{Serial: "hackrf one", Bus: 1, Dev: 2}, draapi.DeviceTypeHackRF)
+}
+
+func rtlSdrTestName() string {
+	return deviceName(&usb.Device{Serial: "rtl one", Bus: 1, Dev: 3}, draapi.DeviceTypeRtlSdr)
 }
 
 func newTestDriver(t *testing.T, statePath string) *Driver {

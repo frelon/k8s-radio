@@ -5,51 +5,31 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"tags.cncf.io/container-device-interface/pkg/parser"
+	specs "tags.cncf.io/container-device-interface/specs-go"
 )
-
-type cdiSpec struct {
-	CDIVersion string      `json:"cdiVersion"`
-	Kind       string      `json:"kind"`
-	Devices    []cdiDevice `json:"devices"`
-}
-
-type cdiDevice struct {
-	Name           string           `json:"name"`
-	ContainerEdits cdiContainerEdit `json:"containerEdits"`
-}
-
-type cdiContainerEdit struct {
-	DeviceNodes []cdiDeviceNode `json:"deviceNodes"`
-}
-
-type cdiDeviceNode struct {
-	Path        string `json:"path"`
-	Permissions string `json:"permissions"`
-}
 
 // writeCDIFile writes one CDI device that maps the allocated host USB node to
 // the same path in the workload container.
 func writeCDIFile(fileName, cdiID, hostPath string) error {
-	uniqueName := cdiID
-	for i := 0; i < len(cdiID); i++ {
-		if cdiID[i] == '=' {
-			uniqueName = cdiID[i+1:]
-			break
-		}
-	}
-	if uniqueName == cdiID || uniqueName == "" {
-		return fmt.Errorf("invalid CDI device ID %q", cdiID)
+	vendor, class, name, err := parser.ParseQualifiedName(cdiID)
+	if err != nil {
+		return fmt.Errorf("invalid CDI device ID %q: %w", cdiID, err)
 	}
 
-	spec := cdiSpec{
-		CDIVersion: "0.3.0",
-		Kind:       "spec",
-		Devices: []cdiDevice{{
-			Name: uniqueName,
-			ContainerEdits: cdiContainerEdit{
-				DeviceNodes: []cdiDeviceNode{{Path: hostPath, Permissions: "rw"}},
+	spec := specs.Spec{
+		Version: "0.5.0",
+		Kind:    vendor + "/" + class,
+		Devices: []specs.Device{{
+			Name: name,
+			ContainerEdits: specs.ContainerEdits{
+				DeviceNodes: []*specs.DeviceNode{{Path: hostPath, Permissions: "rw"}},
 			},
 		}},
+	}
+	if err := specs.ValidateVersion(&spec); err != nil {
+		return fmt.Errorf("invalid CDI spec: %w", err)
 	}
 	data, err := json.MarshalIndent(spec, "", "  ")
 	if err != nil {

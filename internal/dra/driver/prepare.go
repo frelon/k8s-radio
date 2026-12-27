@@ -67,6 +67,14 @@ func (d *Driver) prepareClaim(claim *resourcev1.ResourceClaim) (kubeletplugin.Pr
 			if owner := d.deviceOwners[device.DeviceName]; owner != claim.UID {
 				return kubeletplugin.PrepareResult{}, fmt.Errorf("device %q is already prepared for another claim", device.DeviceName)
 			}
+			if _, err := os.Stat(device.CDIFile); err != nil {
+				if !os.IsNotExist(err) {
+					return kubeletplugin.PrepareResult{}, fmt.Errorf("check CDI file %s: %w", device.CDIFile, err)
+				}
+				if err := writeCDIFile(device.CDIFile, device.CDIDeviceID, device.HostPath); err != nil {
+					return kubeletplugin.PrepareResult{}, fmt.Errorf("restore CDI file %s: %w", device.CDIFile, err)
+				}
+			}
 		}
 		return prepareResult(existing), nil
 	}

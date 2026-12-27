@@ -51,6 +51,11 @@ func main() {
 	}
 
 	ctx := ctrl.SetupSignalHandler()
+	if err := d.ReconcileState(ctx, clientset); err != nil {
+		slog.Error("Could not reconcile persisted DRA state", "error", err)
+		os.Exit(1)
+	}
+
 	helper, err := kubeletplugin.Start(ctx, d,
 		kubeletplugin.DriverName(draapi.DriverName),
 		kubeletplugin.KubeClient(clientset),
@@ -61,16 +66,28 @@ func main() {
 		slog.Error("Could not start DRA kubelet plugin", "error", err)
 		os.Exit(1)
 	}
-	defer helper.Stop()
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := d.ClearResources(cleanupCtx); err != nil {
+			slog.Error("Could not clear radio resources during shutdown", "error", err)
+		}
+		helper.Stop()
+	}()
 	d.SetHelper(helper)
 
 	if err := d.Refresh(ctx); err != nil {
 		slog.Error("Could not publish initial radio resources", "error", err)
 	}
-	go refreshLoop(ctx, d)
+	refreshDone := make(chan struct{})
+	go func() {
+		defer close(refreshDone)
+		refreshLoop(ctx, d)
+	}()
 
 	slog.Info("DRA driver started", "node", *nodeName, "driver", draapi.DriverName)
 	<-ctx.Done()
+	<-refreshDone
 }
 
 func refreshLoop(ctx context.Context, d *driver.Driver) {

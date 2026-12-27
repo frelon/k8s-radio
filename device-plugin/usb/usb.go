@@ -99,7 +99,9 @@ func ReadUsbDevice(fsys fs.FS, dir string) (*Device, error) {
 
 	var serial []byte
 	serial, err = fs.ReadFile(fsys, filepath.Join(dir, "serial"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		serial = []byte(fmt.Sprintf("%d-%d", bus, dev))
+	} else if err != nil {
 		return nil, fmt.Errorf("failed reading '%s/serial': %w", dir, err)
 	}
 

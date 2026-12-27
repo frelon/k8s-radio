@@ -5,7 +5,7 @@
 - k8s-radio is a Kubernetes operator that exposes SDR devices to a cluster using Kubernetes Dynamic Resource Allocation (DRA).
 - The project uses the single-group layout with APIs in `radio.frelon.se/v1beta1` under `api/v1beta1`.
 - Implemented resources are `RtlSdrReceiver`, `HackRFReceiver`, `HackRFTransmitter`, `Sweep`, `FT8Beacon`, and `CWBeacon`.
-- The manager and DRA driver support RTL-SDR and HackRF receivers and transmitters, spectrum sweeps, and FT8/CW beacon workflows. The legacy device-plugin is retained only for rollback and is not used by the default deployment.
+- The manager and DRA driver support RTL-SDR and HackRF receivers and transmitters, spectrum sweeps, and FT8/CW beacon workflows. The legacy device-plugin implementation has been removed; DRA is the only radio allocator.
 - Defaulting and validating webhooks are implemented for `HackRFTransmitter`, `Sweep`, `FT8Beacon`, and `CWBeacon`.
 
 **Pod security requirement:** Workload Pods must run with an appropriate `securityContext`, preferably as non-root (`runAsNonRoot: true`) and without Linux capabilities (drop all capabilities with `capabilities.drop: ["ALL"]`). The node-local DRA driver is the documented exception: UID 0 is needed for root-owned kubelet/CDI directories, but `privileged` mode is disabled, all capabilities are dropped, and privilege escalation is forbidden.
@@ -18,7 +18,7 @@
 - Radio controllers create owned, namespaced `ResourceClaimTemplate` objects and reference them from Pod `spec.resourceClaims` and container `resources.claims`. The scheduler allocates devices per Pod. `internal/dra` also provides exact and prioritized `firstAvailable` request builders for HackRF-first/RTL-SDR-second selection.
 - `internal/controller/dra.go` replaces immutable templates and Pods when allocation-affecting configuration changes and waits for confirmed deletion before recreating them.
 - Driver state and CDI cleanup are scoped by pool. CDI identities rotate when a radio's USB host path changes, and stale files are removed only for the current pool and known claims.
-- `config/device-plugin` is retained only for rollback. Never run the legacy allocator and the DRA driver concurrently for the same radios.
+- The legacy device-plugin has been removed. DRA is the only radio allocator.
 
 ## Project Structure
 
@@ -36,7 +36,6 @@ config/crd/bases/*             Generated CRDs (DO NOT EDIT)
 config/rbac/role.yaml          Generated manager RBAC (DO NOT EDIT)
 config/dra/*                   DRA DaemonSet, RBAC, and DeviceClasses
 config/all/*                   Aggregate manager + DRA deployment
-config/device-plugin/*         Legacy allocator retained for rollback only
 config/samples/*               Example CRs (edit these)
 Makefile                       Build/test/deploy commands
 PROJECT                        Kubebuilder metadata Auto-generated (DO NOT EDIT)
@@ -199,7 +198,7 @@ kubectl logs -n <project>-system daemonset/dra-driver -c driver -f
 kubectl get resourceslices,resourceclaims -A
 ```
 
-`make deploy` uses the aggregate `config/all` kustomization (manager + DRA), not `config/default` alone. `DRA_IMG` selects the DRA driver image. The legacy device-plugin is not part of the default deployment; disable it before starting DRA for the same radios.
+`make deploy` uses the aggregate `config/all` kustomization (manager + DRA), not `config/default` alone. `DRA_IMG` selects the DRA driver image. The legacy device-plugin has been removed; DRA is the only radio allocator.
 
 ### API Design
 

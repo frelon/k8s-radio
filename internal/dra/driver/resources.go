@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/frelon/k8s-radio/device-plugin/usb"
 	draapi "github.com/frelon/k8s-radio/internal/dra"
+	"github.com/frelon/k8s-radio/internal/usb"
 	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/dynamic-resource-allocation/resourceslice"

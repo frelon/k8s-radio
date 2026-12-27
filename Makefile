@@ -1,7 +1,6 @@
 
 # YEAR defines the year value used for substituting the YEAR placeholder in the boilerplate header.
 IMG ?= controller:dev
-DP_IMG ?= device-plugin:dev
 DRA_IMG ?= dra-driver:dev
 RTLSDR_IMG ?= rtl-sdr:dev
 HACKRF_IMG ?= hackrf:dev
@@ -140,7 +139,6 @@ hadolint: ## Run hadolint on Dockerfiles.
 .PHONY: build
 build: manifests generate fmt vet ## Build manager binary.
 	go build -o bin/manager ./cmd/manager
-	go build -o bin/device-plugin cmd/device-plugin/main.go
 	go build -o bin/dra-driver ./cmd/dra-driver
 
 .PHONY: run
@@ -150,7 +148,6 @@ run: manifests generate fmt vet ## Run a controller from your host.
 .PHONY: docker-build
 docker-build: ## Build docker image with the manager.
 	$(CONTAINER_TOOL) build --load -t ${IMG} .
-	$(CONTAINER_TOOL) build --load -t ${DP_IMG} -f Dockerfile.device-plugin .
 	$(CONTAINER_TOOL) build --load -t ${DRA_IMG} -f Dockerfile.dra-driver .
 	$(CONTAINER_TOOL) build --load -t ${RTLSDR_IMG} -f Dockerfile.rtl-sdr .
 	$(CONTAINER_TOOL) build --load -t ${HACKRF_IMG} -f Dockerfile.hackrf .
@@ -160,7 +157,6 @@ docker-build: ## Build docker image with the manager.
 .PHONY: docker-push
 docker-push: ## Push docker image with the manager.
 	$(CONTAINER_TOOL) push ${IMG}
-	$(CONTAINER_TOOL) push ${DP_IMG}
 	$(CONTAINER_TOOL) push ${DRA_IMG}
 	$(CONTAINER_TOOL) push ${RTLSDR_IMG}
 	$(CONTAINER_TOOL) push ${HACKRF_IMG}
@@ -179,7 +175,6 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	- $(CONTAINER_TOOL) buildx create --name project-v3-builder
 	$(CONTAINER_TOOL) buildx use project-v3-builder
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${IMG} -f Dockerfile .
-	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${DP_IMG} -f Dockerfile.device-plugin .
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${DRA_IMG} -f Dockerfile.dra-driver .
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${RTLSDR_IMG} -f Dockerfile.rtl-sdr .
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${HACKRF_IMG} -f Dockerfile.hackrf .
@@ -208,7 +203,6 @@ uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified 
 .PHONY: cluster-load
 cluster-load: docker-build ## Load images into kind cluster.
 	$(KIND) load docker-image ${IMG} --name=$(KIND_NAME)
-	$(KIND) load docker-image ${DP_IMG} --name=$(KIND_NAME)
 	$(KIND) load docker-image ${DRA_IMG} --name=$(KIND_NAME)
 	$(KIND) load docker-image ${RTLSDR_IMG} --name=$(KIND_NAME)
 	$(KIND) load docker-image ${HACKRF_IMG} --name=$(KIND_NAME)

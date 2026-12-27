@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/frelon/k8s-radio/device-plugin/usb"
+	"github.com/frelon/k8s-radio/internal/usb"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/dynamic-resource-allocation/kubeletplugin"

@@ -13,8 +13,8 @@ import (
 	"k8s.io/dynamic-resource-allocation/kubeletplugin"
 	specs "tags.cncf.io/container-device-interface/specs-go"
 
-	"github.com/frelon/k8s-radio/device-plugin/usb"
 	draapi "github.com/frelon/k8s-radio/internal/dra"
+	"github.com/frelon/k8s-radio/internal/usb"
 )
 
 func TestReconcileStateRemovesStaleClaims(t *testing.T) {

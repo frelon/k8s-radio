@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,7 +11,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/dynamic-resource-allocation/kubeletplugin"
+	specs "tags.cncf.io/container-device-interface/specs-go"
 
+	"github.com/frelon/k8s-radio/device-plugin/usb"
 	draapi "github.com/frelon/k8s-radio/internal/dra"
 )
 
@@ -120,6 +123,47 @@ func TestUnprepareUnknownClaimRemovesOrphanedFiles(t *testing.T) {
 	}
 }
 
+func TestReconcileStateRefreshesCDIHostPathAfterReenumeration(t *testing.T) {
+	statePath := filepath.Join(t.TempDir(), "prepared.json")
+	d := newTestDriver(t, statePath)
+	d.fsys = usbFSWithDeviceAtPort("stable-serial", 1, 2)
+	if err := d.refreshDevices(); err != nil {
+		t.Fatal(err)
+	}
+	deviceName := deviceName(&usb.Device{Serial: "stable-serial", Bus: 1, Dev: 2}, draapi.DeviceTypeHackRF)
+	claim := testClaim("reenumerated-claim", deviceName)
+	results, err := d.PrepareResourceClaims(t.Context(), []*resourcev1.ResourceClaim{claim})
+	if err != nil || results[claim.UID].Err != nil {
+		t.Fatalf("prepare failed: %v, %v", err, results[claim.UID].Err)
+	}
+	cdiFile := d.prepared[claim.UID].Devices[0].CDIFile
+
+	restarted := newTestDriver(t, statePath)
+	restarted.cdiDir = d.cdiDir
+	restarted.fsys = usbFSWithDeviceAtPort("stable-serial", 9, 9)
+	if err := restarted.ReconcileState(t.Context(), fake.NewClientset(claim)); err != nil {
+		t.Fatal(err)
+	}
+	prepared := restarted.prepared[claim.UID]
+	if prepared == nil || len(prepared.Devices) != 1 {
+		t.Fatalf("prepared state was not restored: %#v", restarted.prepared)
+	}
+	if got := prepared.Devices[0].HostPath; got != "/dev/bus/usb/009/009" {
+		t.Fatalf("persisted host path = %q", got)
+	}
+	data, err := os.ReadFile(cdiFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec specs.Spec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if got := spec.Devices[0].ContainerEdits.DeviceNodes[0].Path; got != "/dev/bus/usb/009/009" {
+		t.Fatalf("CDI host path = %q", got)
+	}
+}
+
 func TestClearResourcesDeletesOnlyOwnedSlices(t *testing.T) {
 	nodeName := "node-a"
 	otherNodeName := "node-b"
@@ -128,12 +172,21 @@ func TestClearResourcesDeletesOnlyOwnedSlices(t *testing.T) {
 			Name: "radio-slice",
 			Spec: resourcev1.ResourceSliceSpec{
 				Driver: draapi.DriverName, NodeName: &nodeName,
+				Pool: resourcev1.ResourcePool{Name: nodeName},
 			},
 		},
 		&resourcev1.ResourceSlice{
 			Name: "other-node-slice",
 			Spec: resourcev1.ResourceSliceSpec{
 				Driver: draapi.DriverName, NodeName: &otherNodeName,
+				Pool: resourcev1.ResourcePool{Name: otherNodeName},
+			},
+		},
+		&resourcev1.ResourceSlice{
+			Name: "other-pool-slice",
+			Spec: resourcev1.ResourceSliceSpec{
+				Driver: draapi.DriverName, NodeName: &nodeName,
+				Pool: resourcev1.ResourcePool{Name: "other-pool"},
 			},
 		},
 	)
@@ -146,7 +199,14 @@ func TestClearResourcesDeletesOnlyOwnedSlices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(remaining.Items) != 1 || remaining.Items[0].Name != "other-node-slice" {
+	if len(remaining.Items) != 2 {
 		t.Fatalf("unexpected remaining ResourceSlices: %#v", remaining.Items)
+	}
+	remainingNames := map[string]bool{}
+	for _, slice := range remaining.Items {
+		remainingNames[slice.Name] = true
+	}
+	if !remainingNames["other-node-slice"] || !remainingNames["other-pool-slice"] {
+		t.Fatalf("cleanup deleted another node or pool: %#v", remainingNames)
 	}
 }

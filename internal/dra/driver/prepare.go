@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -60,20 +61,33 @@ func (d *Driver) prepareClaim(claim *resourcev1.ResourceClaim) (kubeletplugin.Pr
 	defer d.mu.Unlock()
 
 	if existing := d.prepared[claim.UID]; existing != nil {
-		for _, device := range existing.Devices {
-			if _, ok := d.devices[device.DeviceName]; !ok {
+		changed := false
+		for i := range existing.Devices {
+			device := &existing.Devices[i]
+			info, ok := d.devices[device.DeviceName]
+			if !ok {
 				return kubeletplugin.PrepareResult{}, fmt.Errorf("allocated device %q is no longer present", device.DeviceName)
 			}
 			if owner := d.deviceOwners[device.DeviceName]; owner != claim.UID {
 				return kubeletplugin.PrepareResult{}, fmt.Errorf("device %q is already prepared for another claim", device.DeviceName)
 			}
-			if _, err := os.Stat(device.CDIFile); err != nil {
-				if !os.IsNotExist(err) {
-					return kubeletplugin.PrepareResult{}, fmt.Errorf("check CDI file %s: %w", device.CDIFile, err)
-				}
-				if err := writeCDIFile(device.CDIFile, device.CDIDeviceID, device.HostPath); err != nil {
-					return kubeletplugin.PrepareResult{}, fmt.Errorf("restore CDI file %s: %w", device.CDIFile, err)
-				}
+
+			hostPath := info.usb.DevicePath()
+			attributes := metadataAttributes(info.attributes)
+			// Always rewrite the CDI file: the same serial can be reenumerated
+			// onto a different USB bus/device number while retaining its DRA name.
+			if err := writeCDIFile(device.CDIFile, device.CDIDeviceID, hostPath); err != nil {
+				return kubeletplugin.PrepareResult{}, fmt.Errorf("refresh CDI file %s: %w", device.CDIFile, err)
+			}
+			if device.HostPath != hostPath || !reflect.DeepEqual(device.Attributes, attributes) {
+				device.HostPath = hostPath
+				device.Attributes = attributes
+				changed = true
+			}
+		}
+		if changed {
+			if err := d.saveStateLocked(); err != nil {
+				return kubeletplugin.PrepareResult{}, fmt.Errorf("persist refreshed claim state: %w", err)
 			}
 		}
 		return prepareResult(existing), nil

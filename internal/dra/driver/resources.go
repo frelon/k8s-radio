@@ -109,7 +109,10 @@ func metadataAttributes(attributes map[resourcev1.QualifiedName]resourcev1.Devic
 func deviceName(device *usb.Device, deviceType draapi.DeviceType) string {
 	identity := device.Serial
 	if identity == "" {
-		// Without a serial, the USB port is the only stable identity available.
+		identity = device.Port
+	}
+	if identity == "" {
+		// Only synthetic devices without sysfs metadata need this fallback.
 		identity = fmt.Sprintf("%d-%d", device.Bus, device.Dev)
 	}
 	base := string(deviceType) + "-" + identity

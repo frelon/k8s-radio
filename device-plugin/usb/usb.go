@@ -17,6 +17,9 @@ type Device struct {
 	ProductID string
 	Bus       int
 	Dev       int
+	// Port is the stable sysfs USB port name, such as "1-2". It is used when
+	// a device has no serial number and must remain stable across reenumeration.
+	Port string
 }
 
 type ProductMap map[string][]string
@@ -97,10 +100,13 @@ func ReadUsbDevice(fsys fs.FS, dir string) (*Device, error) {
 		return nil, fmt.Errorf("failed converting '%s' to int: %w", devnum, err)
 	}
 
+	port := filepath.Base(dir)
 	var serial []byte
 	serial, err = fs.ReadFile(fsys, filepath.Join(dir, "serial"))
 	if errors.Is(err, fs.ErrNotExist) {
-		serial = []byte(fmt.Sprintf("%d-%d", bus, dev))
+		// The sysfs port is stable across USB bus/device renumbering and is
+		// also a unique fallback ID for legacy device plugins.
+		serial = []byte(port)
 	} else if err != nil {
 		return nil, fmt.Errorf("failed reading '%s/serial': %w", dir, err)
 	}
@@ -111,5 +117,6 @@ func ReadUsbDevice(fsys fs.FS, dir string) (*Device, error) {
 		Bus:       bus,
 		Dev:       dev,
 		Serial:    string(bytes.TrimSuffix(serial, []byte("\n"))),
+		Port:      port,
 	}, nil
 }

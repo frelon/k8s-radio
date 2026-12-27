@@ -44,7 +44,7 @@ func (d *Driver) ownedResourceSlices(ctx context.Context) ([]resourcev1.Resource
 	}
 	owned := make([]resourcev1.ResourceSlice, 0, len(list.Items))
 	for _, slice := range list.Items {
-		if slice.Spec.Driver == draapi.DriverName && slice.Spec.NodeName != nil && *slice.Spec.NodeName == d.nodeName {
+		if slice.Spec.Driver == draapi.DriverName && slice.Spec.NodeName != nil && *slice.Spec.NodeName == d.nodeName && slice.Spec.Pool.Name == d.poolName {
 			owned = append(owned, slice)
 		}
 	}

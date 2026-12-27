@@ -210,6 +210,31 @@ func TestSanitizeDeviceName(t *testing.T) {
 	}
 }
 
+func TestMissingSerialUsesStableSysfsPort(t *testing.T) {
+	d := newTestDriver(t, "")
+	d.fsys = usbFSWithDeviceAtPort("", 1, 2)
+	if err := d.refreshDevices(); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.devices) != 1 {
+		t.Fatalf("devices = %d", len(d.devices))
+	}
+	var name string
+	for name = range d.devices {
+		if d.devices[name].usb.Serial != "1-1" || d.devices[name].usb.Port != "1-1" {
+			t.Fatalf("unexpected fallback identity: %#v", d.devices[name].usb)
+		}
+	}
+
+	d.fsys = usbFSWithDeviceAtPort("", 9, 9)
+	if err := d.refreshDevices(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d.devices[name]; !ok {
+		t.Fatalf("serial-less device name changed after reenumeration: %q", name)
+	}
+}
+
 func TestDriverResourcesSplitsLargeInventories(t *testing.T) {
 	d := newTestDriver(t, "")
 	d.devices = make(map[string]deviceInfo, 130)
@@ -249,6 +274,20 @@ func hackRFTestName() string {
 
 func rtlSdrTestName() string {
 	return deviceName(&usb.Device{Serial: "rtl one", Bus: 1, Dev: 3}, draapi.DeviceTypeRtlSdr)
+}
+
+func usbFSWithDeviceAtPort(serial string, bus, dev int) fstest.MapFS {
+	prefix := "sys/bus/usb/devices/1-1"
+	fsys := fstest.MapFS{
+		prefix + "/idVendor":  {Data: []byte("1d50\n")},
+		prefix + "/idProduct": {Data: []byte("6089\n")},
+		prefix + "/busnum":    {Data: []byte(fmt.Sprintf("%d\n", bus))},
+		prefix + "/devnum":    {Data: []byte(fmt.Sprintf("%d\n", dev))},
+	}
+	if serial != "" {
+		fsys[prefix+"/serial"] = &fstest.MapFile{Data: []byte(serial + "\n")}
+	}
+	return fsys
 }
 
 func newTestDriver(t *testing.T, statePath string) *Driver {

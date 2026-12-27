@@ -23,19 +23,19 @@ import (
 	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ref "k8s.io/client-go/tools/reference"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	radiov1beta1 "github.com/frelon/k8s-radio/api/v1beta1"
+	draapi "github.com/frelon/k8s-radio/internal/dra"
 )
 
 const (
@@ -77,27 +77,20 @@ func (r *HackRFTransmitterReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, fmt.Errorf("failed to get HackRFTransmitter: %w", err)
 	}
 
-	pod := &corev1.Pod{}
-	if err := r.Get(ctx, req.NamespacedName, pod); err != nil {
-		if !apierrors.IsNotFound(err) {
-			return ctrl.Result{}, fmt.Errorf("failed to get transmitter Pod: %w", err)
-		}
-
-		pod, err = r.podForTransmitter(transmitter)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-
-		logger.Info("Creating transmitter Pod", "pod", pod.Name)
-		if err := r.Create(ctx, pod); err != nil {
-			return ctrl.Result{}, fmt.Errorf("failed to create transmitter Pod: %w", err)
-		}
+	template, desiredPod, err := r.podForTransmitter(transmitter)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 
-	if !metav1.IsControlledBy(pod, transmitter) {
-		return ctrl.Result{}, fmt.Errorf("transmitter Pod %q is not controlled by HackRFTransmitter", pod.Name)
+	pod, ready, err := EnsureRadioResources(ctx, r.Client, r.Scheme, transmitter, template, desiredPod)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if !ready {
+		return ctrl.Result{Requeue: true}, nil
 	}
 
+	logger.Info("Reconciled transmitter Pod", "pod", pod.Name)
 	if err := r.updateStatus(ctx, transmitter, pod); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -105,9 +98,9 @@ func (r *HackRFTransmitterReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	return ctrl.Result{}, nil
 }
 
-func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta1.HackRFTransmitter) (*corev1.Pod, error) {
+func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta1.HackRFTransmitter) (*resourcev1.ResourceClaimTemplate, *corev1.Pod, error) {
 	if transmitter.Spec.Frequency.Sign() <= 0 {
-		return nil, fmt.Errorf("frequency must be greater than zero")
+		return nil, nil, fmt.Errorf("frequency must be greater than zero")
 	}
 
 	sampleRate := hackRFTransmitterDefaultSampleRate
@@ -115,7 +108,7 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 		sampleRate = transmitter.Spec.SampleRate.Value()
 	}
 	if sampleRate <= 0 {
-		return nil, fmt.Errorf("sample rate must be greater than zero")
+		return nil, nil, fmt.Errorf("sample rate must be greater than zero")
 	}
 
 	txGain := hackRFTransmitterDefaultTxGain
@@ -123,8 +116,19 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 		txGain = transmitter.Spec.TxGain.Value()
 	}
 	if txGain < 0 {
-		return nil, fmt.Errorf("TX gain must not be negative")
+		return nil, nil, fmt.Errorf("TX gain must not be negative")
 	}
+
+	frequency := transmitter.Spec.Frequency.Value()
+	request, err := draapi.ExactRequest(draapi.DeviceTypeHackRF, draapi.Requirements{
+		Frequency:  &frequency,
+		SampleRate: &sampleRate,
+		Transmit:   true,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	template := draapi.NewResourceClaimTemplate(transmitter.Name, transmitter.Namespace, request)
 
 	image := r.Image
 	if image == "" {
@@ -135,14 +139,9 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 		Spec: corev1.PodSpec{
 			Containers: []corev1.Container{
 				{
-					Name:    "transmitter",
-					Image:   image,
-					Command: []string{"/usr/local/bin/hackrf-transmitter"},
-					Resources: corev1.ResourceRequirements{
-						Limits: corev1.ResourceList{
-							HackRFResourceName: *resource.NewQuantity(1, resource.DecimalSI),
-						},
-					},
+					Name:            "transmitter",
+					Image:           image,
+					Command:         []string{"/usr/local/bin/hackrf-transmitter"},
 					SecurityContext: nonRootContainerSecurityContext(),
 				},
 			},
@@ -151,7 +150,7 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 
 	var transmitterArgs []string
 	commonArgs := []string{
-		"--frequency", strconv.FormatInt(transmitter.Spec.Frequency.Value(), 10),
+		"--frequency", strconv.FormatInt(frequency, 10),
 		"--sample-rate", strconv.FormatInt(sampleRate, 10),
 		txGainFlag, strconv.FormatInt(txGain, 10),
 	}
@@ -168,7 +167,7 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 	case transmitter.Spec.Source.File != nil:
 		volume, mount, err := r.fileSourceVolumes(transmitter)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		transmitterArgs = append(commonArgs, "--file", filepath.Join(hackRFTransmitterSampleMountDir, fileSourcePath(transmitter)))
@@ -180,9 +179,12 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 		pod.Spec.Volumes = append(pod.Spec.Volumes, *volume)
 		pod.Spec.Containers[0].VolumeMounts = append(pod.Spec.Containers[0].VolumeMounts, *mount)
 	default:
-		return nil, fmt.Errorf("exactly one of Stream or File source must be set")
+		return nil, nil, fmt.Errorf("exactly one of Stream or File source must be set")
 	}
 
+	if err := draapi.AttachRadioClaim(pod, "transmitter", template.Name); err != nil {
+		return nil, nil, err
+	}
 	setSupplementalGroups(pod, r.SupplementalGroups)
 
 	pod.Name = transmitter.Name
@@ -193,11 +195,7 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 		"app.kubernetes.io/managed-by": "k8s-radio",
 	}
 
-	if err := controllerutil.SetControllerReference(transmitter, pod, r.Scheme); err != nil {
-		return nil, fmt.Errorf("failed to set transmitter Pod owner reference: %w", err)
-	}
-
-	return pod, nil
+	return template, pod, nil
 }
 
 // fileSourceVolumes mounts the IQ sample file of the File source read-only into
@@ -299,6 +297,7 @@ func (r *HackRFTransmitterReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&radiov1beta1.HackRFTransmitter{}).
 		Owns(&corev1.Pod{}).
+		Owns(&resourcev1.ResourceClaimTemplate{}).
 		Named(hackRFTransmitterName).
 		Complete(r)
 }

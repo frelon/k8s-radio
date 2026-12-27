@@ -221,6 +221,7 @@ func (r *HackRFReceiverReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&radiov1beta1.HackRFReceiver{}).
 		Owns(&corev1.Pod{}).
+		Owns(&resourcev1.ResourceClaimTemplate{}).
 		Named("hackrfreceiver").
 		Complete(r)
 }

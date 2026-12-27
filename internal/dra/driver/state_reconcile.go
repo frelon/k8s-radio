@@ -35,10 +35,18 @@ func (d *Driver) ReconcileState(ctx context.Context, client kubernetes.Interface
 		}
 	}
 
+	knownUIDs := make(map[types.UID]bool, len(desired))
+	for uid := range desired {
+		knownUIDs[uid] = true
+	}
+
 	// Remove state for claims that no longer exist or whose allocation no
 	// longer matches before rebuilding anything from the live claim list.
 	d.mu.Lock()
 	for uid, prepared := range d.prepared {
+		if prepared.PoolName == d.poolName || (prepared.PoolName == "" && desired[uid] != nil) {
+			knownUIDs[uid] = true
+		}
 		claim := desired[uid]
 		if claim == nil || !preparedMatchesClaim(prepared, claim, d.poolName) {
 			if err := d.removePreparedClaimLocked(uid, prepared); err != nil {
@@ -72,7 +80,7 @@ func (d *Driver) ReconcileState(ctx context.Context, client kubernetes.Interface
 	for uid := range d.prepared {
 		preparedUIDs[uid] = true
 	}
-	if err := d.removeOrphanCDIFilesLocked(preparedUIDs); err != nil {
+	if err := d.removeOrphanCDIFilesLocked(preparedUIDs, knownUIDs); err != nil {
 		return err
 	}
 	if err := d.saveStateLocked(); err != nil {
@@ -101,9 +109,10 @@ func (d *Driver) claimDevicesPresent(claim *resourcev1.ResourceClaim, poolName s
 	return true
 }
 
-// removeOrphanCDIFilesLocked removes files owned by this driver that do not
-// belong to a currently prepared claim. Other drivers' CDI files are untouched.
-func (d *Driver) removeOrphanCDIFilesLocked(preparedUIDs map[types.UID]bool) error {
+// removeOrphanCDIFilesLocked removes files owned by this pool that do not
+// belong to a currently prepared claim. Files from other pools, and files whose
+// ownership cannot be established, are preserved.
+func (d *Driver) removeOrphanCDIFilesLocked(preparedUIDs, knownUIDs map[types.UID]bool) error {
 	entries, err := os.ReadDir(d.cdiDir)
 	if os.IsNotExist(err) {
 		return nil
@@ -111,24 +120,79 @@ func (d *Driver) removeOrphanCDIFilesLocked(preparedUIDs map[types.UID]bool) err
 	if err != nil {
 		return fmt.Errorf("read CDI directory: %w", err)
 	}
-	prefix := draapi.DriverName + "_"
+	customPrefix := fmt.Sprintf("%s_radio_%s_", draapi.DriverName, draapi.PoolID(d.poolName))
+	metadataPrefix := draapi.DriverName + "_metadata_"
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasPrefix(entry.Name(), prefix) {
+		if entry.IsDir() {
 			continue
 		}
-		keep := false
+		name := entry.Name()
+		isCustom := strings.HasPrefix(name, customPrefix)
+		isMetadata := strings.HasPrefix(name, metadataPrefix)
+		if !isCustom && !isMetadata {
+			continue
+		}
+
+		prepared := false
 		for uid := range preparedUIDs {
-			if strings.Contains(entry.Name(), string(uid)) {
-				keep = true
+			if strings.Contains(name, string(uid)) {
+				prepared = true
 				break
 			}
 		}
-		if keep {
+		if prepared {
+			continue
+		}
+		if isCustom {
+			if err := os.Remove(filepath.Join(d.cdiDir, name)); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove orphan CDI file %s: %w", name, err)
+			}
+			continue
+		}
+
+		// Helper-generated metadata files do not carry a pool prefix. Remove
+		// them only when their claim is known to belong to this pool.
+		known := false
+		for uid := range knownUIDs {
+			if strings.Contains(name, string(uid)) {
+				known = true
+				break
+			}
+		}
+		if known {
+			if err := os.Remove(filepath.Join(d.cdiDir, name)); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove orphan metadata file %s: %w", name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// removeStaleCDIFilesLocked removes superseded custom CDI files for one claim
+// in the current pool while preserving the current files and metadata files.
+func (d *Driver) removeStaleCDIFilesLocked(claimUID types.UID, current []preparedDevice) error {
+	prefix := fmt.Sprintf("%s_radio_%s_", draapi.DriverName, draapi.PoolID(d.poolName))
+	currentFiles := make(map[string]bool, len(current))
+	for _, device := range current {
+		currentFiles[device.CDIFile] = true
+	}
+	entries, err := os.ReadDir(d.cdiDir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read CDI directory for stale files: %w", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), prefix) || !strings.Contains(entry.Name(), string(claimUID)) {
 			continue
 		}
 		file := filepath.Join(d.cdiDir, entry.Name())
+		if currentFiles[file] {
+			continue
+		}
 		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove orphan CDI file %s: %w", file, err)
+			return fmt.Errorf("remove stale CDI file %s: %w", file, err)
 		}
 	}
 	return nil

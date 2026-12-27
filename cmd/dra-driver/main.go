@@ -23,12 +23,18 @@ func main() {
 	hostRoot := flag.String("host-root", "/", "Host filesystem root containing sys and dev")
 	poolName := flag.String("pool-name", "", "Resource pool name (defaults to node name)")
 	cdiDir := flag.String("cdi-dir", "/var/run/cdi", "Directory for generated CDI specifications")
-	statePath := flag.String("state-path", path.Join("/var/lib/kubelet/plugins", draapi.DriverName, "prepared.json"), "Prepared claim state file")
+	statePath := flag.String("state-path", "", "Prepared claim state file (defaults to a pool-specific path)")
 	flag.Parse()
 
 	if *nodeName == "" {
 		slog.Error("Node name is required; set NODE_NAME or --node-name")
 		os.Exit(1)
+	}
+	if *poolName == "" {
+		*poolName = *nodeName
+	}
+	if *statePath == "" {
+		*statePath = path.Join("/var/lib/kubelet/plugins", draapi.DriverName, "pools", draapi.PoolID(*poolName), "prepared.json")
 	}
 
 	config := ctrl.GetConfigOrDie()

@@ -89,8 +89,7 @@ func TestReconcileStateRebuildsMissingState(t *testing.T) {
 func TestReconcileStateRemovesOrphanFilesWithoutState(t *testing.T) {
 	d := newTestDriver(t, "")
 	uid := types.UID("orphan-without-state")
-	cdiID := "radio.frelon.se/radio=radio-" + string(uid) + "-0"
-	file := filepath.Join(d.cdiDir, "radio.frelon.se_radio_radio-"+string(uid)+"-0.json")
+	cdiID, file := d.newCDIIdentity(uid, 0, "instance")
 	if err := writeCDIFile(file, cdiID, "/dev/bus/usb/001/002"); err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +135,8 @@ func TestReconcileStateRefreshesCDIHostPathAfterReenumeration(t *testing.T) {
 	if err != nil || results[claim.UID].Err != nil {
 		t.Fatalf("prepare failed: %v, %v", err, results[claim.UID].Err)
 	}
-	cdiFile := d.prepared[claim.UID].Devices[0].CDIFile
+	oldDevice := d.prepared[claim.UID].Devices[0]
+	cdiFile := oldDevice.CDIFile
 
 	restarted := newTestDriver(t, statePath)
 	restarted.cdiDir = d.cdiDir
@@ -151,7 +151,16 @@ func TestReconcileStateRefreshesCDIHostPathAfterReenumeration(t *testing.T) {
 	if got := prepared.Devices[0].HostPath; got != "/dev/bus/usb/009/009" {
 		t.Fatalf("persisted host path = %q", got)
 	}
-	data, err := os.ReadFile(cdiFile)
+	if prepared.Devices[0].CDIDeviceID == oldDevice.CDIDeviceID {
+		t.Fatal("CDI device ID was reused after host path changed")
+	}
+	if prepared.Devices[0].CDIFile == cdiFile {
+		t.Fatal("CDI file was reused after host path changed")
+	}
+	if _, err := os.Stat(cdiFile); !os.IsNotExist(err) {
+		t.Fatalf("old CDI file still exists: %v", err)
+	}
+	data, err := os.ReadFile(prepared.Devices[0].CDIFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,6 +170,43 @@ func TestReconcileStateRefreshesCDIHostPathAfterReenumeration(t *testing.T) {
 	}
 	if got := spec.Devices[0].ContainerEdits.DeviceNodes[0].Path; got != "/dev/bus/usb/009/009" {
 		t.Fatalf("CDI host path = %q", got)
+	}
+}
+
+func TestReconcileStatePreservesOtherPoolFiles(t *testing.T) {
+	d := newTestDriver(t, "")
+	d.poolName = "pool-a"
+	claimA := testClaim("claim-a", hackRFTestName())
+	claimA.Status.Allocation.Devices.Results[0].Pool = "pool-a"
+	claimB := testClaim("claim-b", rtlSdrTestName())
+	claimB.Status.Allocation.Devices.Results[0].Pool = "pool-b"
+
+	originalPool := d.poolName
+	d.poolName = "pool-b"
+	cdiIDB, fileB := d.newCDIIdentity(claimB.UID, 0, "instance-b")
+	d.poolName = originalPool
+	if err := writeCDIFile(fileB, cdiIDB, "/dev/bus/usb/001/003"); err != nil {
+		t.Fatal(err)
+	}
+	metadataB := filepath.Join(d.cdiDir, "radio.frelon.se_metadata_claim-b_radio.json")
+	if err := os.WriteFile(metadataB, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, orphanA := d.newCDIIdentity(types.UID("deleted-a"), 0, "instance-a")
+	if err := writeCDIFile(orphanA, "radio.frelon.se/radio=deleted-a", "/dev/bus/usb/001/002"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.ReconcileState(t.Context(), fake.NewClientset(claimA, claimB)); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{fileB, metadataB} {
+		if _, err := os.Stat(file); err != nil {
+			t.Fatalf("pool B file %s was removed: %v", file, err)
+		}
+	}
+	if _, err := os.Stat(orphanA); !os.IsNotExist(err) {
+		t.Fatalf("pool A orphan was not removed: %v", err)
 	}
 }
 

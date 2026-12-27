@@ -161,19 +161,26 @@ func (d *Driver) UnprepareResourceClaims(_ context.Context, claims []kubeletplug
 		for _, device := range prepared.Devices {
 			if err := os.Remove(device.CDIFile); err != nil && !os.IsNotExist(err) {
 				claimErr = fmt.Errorf("remove CDI file %s: %w", device.CDIFile, err)
-				continue
-			}
-			if d.deviceOwners[device.DeviceName] == claim.UID {
-				delete(d.deviceOwners, device.DeviceName)
 			}
 		}
 		if claimErr != nil {
+			// Keep ownership and prepared state intact so a later retry can
+			// finish cleanup without losing track of the allocation.
 			results[claim.UID] = claimErr
 			continue
 		}
 
+		for _, device := range prepared.Devices {
+			if d.deviceOwners[device.DeviceName] == claim.UID {
+				delete(d.deviceOwners, device.DeviceName)
+			}
+		}
 		delete(d.prepared, claim.UID)
 		if err := d.saveStateLocked(); err != nil {
+			d.prepared[claim.UID] = prepared
+			for _, device := range prepared.Devices {
+				d.deviceOwners[device.DeviceName] = claim.UID
+			}
 			results[claim.UID] = fmt.Errorf("persist prepared claim state: %w", err)
 		}
 	}

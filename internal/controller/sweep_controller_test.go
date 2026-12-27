@@ -124,7 +124,7 @@ var _ = Describe("Sweep controller", func() {
 		Expect(k8sClient.Get(ctx, sweepKey, template)).To(Succeed())
 		request := template.Spec.Spec.Devices.Requests[0]
 		Expect(request.Exactly).NotTo(BeNil())
-		Expect(request.Exactly.DeviceClassName).To(Equal("k8s-radio-hackrf.frelon.se"))
+		Expect(request.Exactly.DeviceClassName).To(Equal("hackrf.frelon.se"))
 		Expect(request.Exactly.Selectors).NotTo(BeEmpty())
 
 		Expect(container.SecurityContext).NotTo(BeNil())
@@ -209,7 +209,7 @@ var _ = Describe("Sweep controller", func() {
 		Expect(k8sClient.Get(ctx, sweepKey, template)).To(Succeed())
 		request := template.Spec.Spec.Devices.Requests[0]
 		Expect(request.Exactly).NotTo(BeNil())
-		Expect(request.Exactly.DeviceClassName).To(Equal("k8s-radio-rtl-sdr.frelon.se"))
+		Expect(request.Exactly.DeviceClassName).To(Equal("rtl-sdr.frelon.se"))
 		Expect(request.Exactly.Selectors).NotTo(BeEmpty())
 
 		Expect(container.SecurityContext).NotTo(BeNil())

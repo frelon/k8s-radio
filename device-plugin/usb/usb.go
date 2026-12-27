@@ -2,6 +2,7 @@ package usb
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -96,8 +97,9 @@ func ReadUsbDevice(fsys fs.FS, dir string) (*Device, error) {
 		return nil, fmt.Errorf("failed converting '%s' to int: %w", devnum, err)
 	}
 
-	serial, err := fs.ReadFile(fsys, filepath.Join(dir, "serial"))
-	if err != nil {
+	var serial []byte
+	serial, err = fs.ReadFile(fsys, filepath.Join(dir, "serial"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("failed reading '%s/serial': %w", dir, err)
 	}
 

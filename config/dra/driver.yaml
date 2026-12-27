@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: dra-driver
-  namespace: system
+  namespace: k8s-radio-system
   labels:
     app.kubernetes.io/name: dra-driver
     app.kubernetes.io/part-of: k8s-radio
@@ -18,6 +18,10 @@ spec:
     spec:
       serviceAccountName: dra-driver
       terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: false
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: driver
         image: dra-driver:latest
@@ -31,8 +35,15 @@ spec:
             fieldRef:
               fieldPath: spec.nodeName
         securityContext:
-          # The node driver needs access to host sysfs and kubelet/CDI sockets.
-          privileged: true
+          # UID 0 is needed only for root-owned kubelet/CDI directories. All
+          # capabilities are dropped and no privileged mode is requested.
+          runAsUser: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - "ALL"
         resources:
           requests:
             cpu: 10m
@@ -65,11 +76,11 @@ spec:
       - name: kubelet-plugins
         hostPath:
           path: /var/lib/kubelet/plugins
-          type: Directory
+          type: DirectoryOrCreate
       - name: kubelet-registry
         hostPath:
           path: /var/lib/kubelet/plugins_registry
-        type: Directory
+        type: DirectoryOrCreate
       - name: cdi
         hostPath:
           path: /var/run/cdi

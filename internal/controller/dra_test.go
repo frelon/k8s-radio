@@ -94,7 +94,7 @@ var _ = Describe("DRA resource lifecycle", func() {
 		Expect(k8sClient.Update(ctx, currentTemplate)).To(Succeed())
 
 		var created *corev1.Pod
-		for i := 0; i < 3; i++ {
+		for range 3 {
 			created, ready, err = EnsureRadioResources(ctx, k8sClient, k8sClient.Scheme(), owner, template, pod)
 			Expect(err).NotTo(HaveOccurred())
 			if ready {

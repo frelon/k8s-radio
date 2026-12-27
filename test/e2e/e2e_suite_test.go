@@ -18,6 +18,8 @@ import (
 var (
 	// managerImage is the manager image to be built and loaded for testing.
 	managerImage = "example.com/k8s-radio:v0.0.1"
+	// draDriverImage is the node driver image required by the default deployment.
+	draDriverImage = "dra-driver:dev"
 	// shouldCleanupCertManager tracks whether CertManager was installed by this suite.
 	shouldCleanupCertManager = false
 )
@@ -36,7 +38,7 @@ func TestE2E(t *testing.T) {
 
 var _ = BeforeSuite(func() {
 	By("building the manager image")
-	cmd := exec.Command("make", "docker-build", fmt.Sprintf("IMG=%s", managerImage))
+	cmd := exec.Command("make", "docker-build", fmt.Sprintf("IMG=%s", managerImage), fmt.Sprintf("DRA_IMG=%s", draDriverImage))
 	_, err := utils.Run(cmd)
 	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Failed to build the manager image")
 
@@ -45,6 +47,10 @@ var _ = BeforeSuite(func() {
 	By("loading the manager image on Kind")
 	err = utils.LoadImageToKindClusterWithName(managerImage)
 	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Failed to load the manager image into Kind")
+
+	By("loading the DRA driver image on Kind")
+	err = utils.LoadImageToKindClusterWithName(draDriverImage)
+	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Failed to load the DRA driver image into Kind")
 
 	configureKubectlKubeRC()
 	setupCertManager()

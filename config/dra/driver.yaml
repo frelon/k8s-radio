@@ -79,7 +79,7 @@ spec:
       - name: kubelet-registry
         hostPath:
           path: /var/lib/kubelet/plugins_registry
-        type: DirectoryOrCreate
+          type: DirectoryOrCreate
       - name: cdi
         hostPath:
           path: /var/run/cdi

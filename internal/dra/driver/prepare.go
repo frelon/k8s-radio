@@ -112,7 +112,7 @@ func (d *Driver) prepareClaim(claim *resourcev1.ResourceClaim) (kubeletplugin.Pr
 		}
 		seen[allocation.Device] = true
 
-		uniqueName := fmt.Sprintf("%s-%d", claim.UID, i)
+		uniqueName := fmt.Sprintf("radio-%s-%d", claim.UID, i)
 		cdiID := fmt.Sprintf("%s/radio=%s", draapi.DriverName, uniqueName)
 		prepared.Devices = append(prepared.Devices, preparedDevice{
 			Request:     allocation.Request,
@@ -160,37 +160,16 @@ func (d *Driver) UnprepareResourceClaims(_ context.Context, claims []kubeletplug
 
 	for _, claim := range claims {
 		prepared := d.prepared[claim.UID]
-		if prepared == nil {
-			results[claim.UID] = nil
-			continue
-		}
-
-		var claimErr error
-		for _, device := range prepared.Devices {
-			if err := os.Remove(device.CDIFile); err != nil && !os.IsNotExist(err) {
-				claimErr = fmt.Errorf("remove CDI file %s: %w", device.CDIFile, err)
-			}
-		}
-		if claimErr != nil {
-			// Keep ownership and prepared state intact so a later retry can
-			// finish cleanup without losing track of the allocation.
-			results[claim.UID] = claimErr
-			continue
-		}
-
-		for _, device := range prepared.Devices {
-			if d.deviceOwners[device.DeviceName] == claim.UID {
-				delete(d.deviceOwners, device.DeviceName)
-			}
-		}
-		delete(d.prepared, claim.UID)
-		if err := d.saveStateLocked(); err != nil {
+		err := d.removePreparedClaimLocked(claim.UID, prepared)
+		if err != nil && prepared != nil && d.prepared[claim.UID] == nil {
+			// The state save failed after the in-memory claim was removed.
+			// Restore it so a retry does not lose track of the allocation.
 			d.prepared[claim.UID] = prepared
 			for _, device := range prepared.Devices {
 				d.deviceOwners[device.DeviceName] = claim.UID
 			}
-			results[claim.UID] = fmt.Errorf("persist prepared claim state: %w", err)
 		}
+		results[claim.UID] = err
 	}
 	return results, nil
 }

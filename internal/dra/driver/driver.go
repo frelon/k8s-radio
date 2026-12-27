@@ -27,7 +27,6 @@ type Options struct {
 // Driver publishes USB devices and prepares their exclusive CDI allocations.
 type Driver struct {
 	fsys      fs.FS
-	nodeName  string
 	poolName  string
 	cdiDir    string
 	statePath string
@@ -57,7 +56,6 @@ func New(options Options) (*Driver, error) {
 
 	d := &Driver{
 		fsys:         options.Fsys,
-		nodeName:     options.NodeName,
 		poolName:     options.PoolName,
 		cdiDir:       options.CDIDir,
 		statePath:    options.StatePath,
@@ -110,11 +108,11 @@ func (d *Driver) refreshDevices() error {
 		}
 		name := deviceName(device, deviceType)
 		if _, exists := devices[name]; exists {
-			return fmt.Errorf("duplicate DRA device name %q", name)
+			slog.Warn("Skipping duplicate DRA device name", "name", name, "serial", device.Serial)
+			continue
 		}
 		devices[name] = deviceInfo{
 			name:       name,
-			deviceType: deviceType,
 			usb:        device,
 			attributes: attributesForDevice(device, deviceType),
 		}
@@ -124,6 +122,20 @@ func (d *Driver) refreshDevices() error {
 	d.devices = devices
 	d.mu.Unlock()
 	return nil
+}
+
+// ClearResources publishes an empty pool so a gracefully stopped driver no
+// longer advertises devices that it cannot prepare.
+func (d *Driver) ClearResources(ctx context.Context) error {
+	d.mu.Lock()
+	helper := d.helper
+	d.devices = map[string]deviceInfo{}
+	resources := d.driverResourcesLocked()
+	d.mu.Unlock()
+	if helper == nil {
+		return nil
+	}
+	return helper.PublishResources(ctx, resources)
 }
 
 // HandleError logs asynchronous helper errors. Publishing is retried by the

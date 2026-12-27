@@ -38,6 +38,9 @@ func TestRefreshDevicesPublishesCapabilities(t *testing.T) {
 	if got := *hackRF.Attributes[draapi.MaxFrequencyAttr].IntValue; got != 6_000_000_000 {
 		t.Fatalf("HackRF max frequency = %d", got)
 	}
+	if got := *hackRF.Attributes[draapi.MaxSweepFrequencyAttr].IntValue; got != 7_250_000_000 {
+		t.Fatalf("HackRF max sweep frequency = %d", got)
+	}
 	rtl := devices["rtl-sdr-rtl-one"]
 	if got := *rtl.Attributes[draapi.MinFrequencyAttr].IntValue; got != 24_000_000 {
 		t.Fatalf("RTL-SDR min frequency = %d", got)

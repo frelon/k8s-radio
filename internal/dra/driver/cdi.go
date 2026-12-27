@@ -63,7 +63,7 @@ func writeCDIFile(fileName, cdiID, hostPath string) error {
 		return fmt.Errorf("create temporary CDI spec: %w", err)
 	}
 	temporaryName := temporary.Name()
-	defer os.Remove(temporaryName)
+	defer func() { _ = os.Remove(temporaryName) }()
 	if _, err := temporary.Write(data); err != nil {
 		_ = temporary.Close()
 		return fmt.Errorf("write CDI spec: %w", err)

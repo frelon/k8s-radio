@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: dra-driver
+  namespace: system
+  labels:
+    app.kubernetes.io/name: dra-driver
+    app.kubernetes.io/part-of: k8s-radio
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dra-driver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dra-driver
+        app.kubernetes.io/part-of: k8s-radio
+    spec:
+      serviceAccountName: dra-driver
+      terminationGracePeriodSeconds: 10
+      containers:
+      - name: driver
+        image: dra-driver:latest
+        args:
+        - --host-root=/host
+        - --cdi-dir=/var/run/cdi
+        - --state-path=/var/lib/kubelet/plugins/radio.frelon.se/prepared.json
+        env:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        securityContext:
+          # The node driver needs access to host sysfs and kubelet/CDI sockets.
+          privileged: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 128Mi
+        volumeMounts:
+        - name: host-sys
+          mountPath: /host/sys
+          readOnly: true
+        - name: host-dev
+          mountPath: /host/dev
+          readOnly: true
+        - name: kubelet-plugins
+          mountPath: /var/lib/kubelet/plugins
+        - name: kubelet-registry
+          mountPath: /var/lib/kubelet/plugins_registry
+        - name: cdi
+          mountPath: /var/run/cdi
+      volumes:
+      - name: host-sys
+        hostPath:
+          path: /sys
+          type: Directory
+      - name: host-dev
+        hostPath:
+          path: /dev
+          type: Directory
+      - name: kubelet-plugins
+        hostPath:
+          path: /var/lib/kubelet/plugins
+          type: Directory
+      - name: kubelet-registry
+        hostPath:
+          path: /var/lib/kubelet/plugins_registry
+        type: Directory
+      - name: cdi
+        hostPath:
+          path: /var/run/cdi
+          type: DirectoryOrCreate

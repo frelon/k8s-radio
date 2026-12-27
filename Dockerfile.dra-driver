@@ -1,0 +1,19 @@
+# Build the DRA driver binary.
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
+ARG TARGETOS
+ARG TARGETARCH
+
+WORKDIR /workspace
+COPY go.mod go.mod
+COPY go.sum go.sum
+RUN go mod download
+
+COPY cmd/dra-driver/ cmd/dra-driver/
+COPY internal/ internal/
+COPY device-plugin/ device-plugin/
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o dra-driver ./cmd/dra-driver
+
+FROM gcr.io/distroless/static@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
+WORKDIR /
+COPY --from=builder /workspace/dra-driver .
+ENTRYPOINT ["/dra-driver"]

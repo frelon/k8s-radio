@@ -1,0 +1,17 @@
+apiVersion: resource.k8s.io/v1
+kind: DeviceClass
+metadata:
+  name: hackrf.frelon.se
+spec:
+  selectors:
+  - cel:
+      expression: device.driver == "radio.frelon.se" && device.attributes["frelon.se"].type == "hackrf"
+---
+apiVersion: resource.k8s.io/v1
+kind: DeviceClass
+metadata:
+  name: rtl-sdr.frelon.se
+spec:
+  selectors:
+  - cel:
+      expression: device.driver == "radio.frelon.se" && device.attributes["frelon.se"].type == "rtl-sdr"

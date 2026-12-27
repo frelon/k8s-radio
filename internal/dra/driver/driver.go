@@ -11,25 +11,29 @@ import (
 
 	"github.com/frelon/k8s-radio/device-plugin/usb"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/dynamic-resource-allocation/kubeletplugin"
 )
 
 // Options configures a Driver. Fsys must contain sys/bus/usb/devices. StatePath
 // is optional; when set, prepared claim state is persisted across restarts.
 type Options struct {
-	Fsys      fs.FS
-	NodeName  string
-	PoolName  string
-	CDIDir    string
-	StatePath string
+	Fsys       fs.FS
+	KubeClient kubernetes.Interface
+	NodeName   string
+	PoolName   string
+	CDIDir     string
+	StatePath  string
 }
 
 // Driver publishes USB devices and prepares their exclusive CDI allocations.
 type Driver struct {
-	fsys      fs.FS
-	poolName  string
-	cdiDir    string
-	statePath string
+	fsys       fs.FS
+	kubeClient kubernetes.Interface
+	nodeName   string
+	poolName   string
+	cdiDir     string
+	statePath  string
 
 	helper *kubeletplugin.Helper
 
@@ -44,6 +48,9 @@ func New(options Options) (*Driver, error) {
 	if options.Fsys == nil {
 		return nil, fmt.Errorf("USB filesystem must not be nil")
 	}
+	if options.KubeClient == nil {
+		return nil, fmt.Errorf("kubernetes client must not be nil")
+	}
 	if options.NodeName == "" {
 		return nil, fmt.Errorf("node name must not be empty")
 	}
@@ -56,6 +63,8 @@ func New(options Options) (*Driver, error) {
 
 	d := &Driver{
 		fsys:         options.Fsys,
+		kubeClient:   options.KubeClient,
+		nodeName:     options.NodeName,
 		poolName:     options.PoolName,
 		cdiDir:       options.CDIDir,
 		statePath:    options.StatePath,
@@ -122,20 +131,6 @@ func (d *Driver) refreshDevices() error {
 	d.devices = devices
 	d.mu.Unlock()
 	return nil
-}
-
-// ClearResources publishes an empty pool so a gracefully stopped driver no
-// longer advertises devices that it cannot prepare.
-func (d *Driver) ClearResources(ctx context.Context) error {
-	d.mu.Lock()
-	helper := d.helper
-	d.devices = map[string]deviceInfo{}
-	resources := d.driverResourcesLocked()
-	d.mu.Unlock()
-	if helper == nil {
-		return nil
-	}
-	return helper.PublishResources(ctx, resources)
 }
 
 // HandleError logs asynchronous helper errors. Publishing is retried by the

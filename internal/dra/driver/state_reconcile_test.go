@@ -6,9 +6,12 @@ import (
 	"testing"
 
 	resourcev1 "k8s.io/api/resource/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/dynamic-resource-allocation/kubeletplugin"
+
+	draapi "github.com/frelon/k8s-radio/internal/dra"
 )
 
 func TestReconcileStateRemovesStaleClaims(t *testing.T) {
@@ -62,6 +65,40 @@ func TestReconcileStateRestoresLiveClaimCDI(t *testing.T) {
 	}
 }
 
+func TestReconcileStateRebuildsMissingState(t *testing.T) {
+	d := newTestDriver(t, "")
+	claim := testClaim("rebuilt-claim", hackRFTestName())
+	if err := d.ReconcileState(t.Context(), fake.NewClientset(claim)); err != nil {
+		t.Fatal(err)
+	}
+	prepared := d.prepared[claim.UID]
+	if prepared == nil || len(prepared.Devices) != 1 {
+		t.Fatalf("live claim state was not rebuilt: %#v", d.prepared)
+	}
+	if d.deviceOwners[hackRFTestName()] != claim.UID {
+		t.Fatalf("device ownership was not rebuilt: %#v", d.deviceOwners)
+	}
+	if _, err := os.Stat(prepared.Devices[0].CDIFile); err != nil {
+		t.Fatalf("rebuilt CDI file is missing: %v", err)
+	}
+}
+
+func TestReconcileStateRemovesOrphanFilesWithoutState(t *testing.T) {
+	d := newTestDriver(t, "")
+	uid := types.UID("orphan-without-state")
+	cdiID := "radio.frelon.se/radio=radio-" + string(uid) + "-0"
+	file := filepath.Join(d.cdiDir, "radio.frelon.se_radio_radio-"+string(uid)+"-0.json")
+	if err := writeCDIFile(file, cdiID, "/dev/bus/usb/001/002"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ReconcileState(t.Context(), fake.NewClientset()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("orphan CDI file still exists: %v", err)
+	}
+}
+
 func TestUnprepareUnknownClaimRemovesOrphanedFiles(t *testing.T) {
 	d := newTestDriver(t, "")
 	uid := types.UID("orphaned-claim")
@@ -83,17 +120,33 @@ func TestUnprepareUnknownClaimRemovesOrphanedFiles(t *testing.T) {
 	}
 }
 
-func TestClearResourcesPublishesEmptyPool(t *testing.T) {
+func TestClearResourcesDeletesOnlyOwnedSlices(t *testing.T) {
+	nodeName := "node-a"
+	otherNodeName := "node-b"
+	client := fake.NewClientset(
+		&resourcev1.ResourceSlice{
+			Name: "radio-slice",
+			Spec: resourcev1.ResourceSliceSpec{
+				Driver: draapi.DriverName, NodeName: &nodeName,
+			},
+		},
+		&resourcev1.ResourceSlice{
+			Name: "other-node-slice",
+			Spec: resourcev1.ResourceSliceSpec{
+				Driver: draapi.DriverName, NodeName: &otherNodeName,
+			},
+		},
+	)
 	d := newTestDriver(t, "")
-	d.devices["radio-test"] = deviceInfo{name: "radio-test"}
+	d.kubeClient = client
 	if err := d.ClearResources(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(d.devices) != 0 {
-		t.Fatal("driver devices were not cleared")
+	remaining, err := client.ResourceV1().ResourceSlices().List(t.Context(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	slices := d.driverResourcesLocked().Pools["node-a"].Slices
-	if len(slices) != 1 || len(slices[0].Devices) != 0 {
-		t.Fatalf("expected an empty pool, got %#v", slices)
+	if len(remaining.Items) != 1 || remaining.Items[0].Name != "other-node-slice" {
+		t.Fatalf("unexpected remaining ResourceSlices: %#v", remaining.Items)
 	}
 }

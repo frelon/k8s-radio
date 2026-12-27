@@ -39,11 +39,12 @@ func main() {
 	}
 
 	d, err := driver.New(driver.Options{
-		Fsys:      os.DirFS(*hostRoot),
-		NodeName:  *nodeName,
-		PoolName:  *poolName,
-		CDIDir:    *cdiDir,
-		StatePath: *statePath,
+		Fsys:       os.DirFS(*hostRoot),
+		KubeClient: clientset,
+		NodeName:   *nodeName,
+		PoolName:   *poolName,
+		CDIDir:     *cdiDir,
+		StatePath:  *statePath,
 	})
 	if err != nil {
 		slog.Error("Could not initialize DRA driver", "error", err)
@@ -69,10 +70,12 @@ func main() {
 	defer func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		// Stop the publisher first so it cannot recreate slices while cleanup
+		// is waiting for their deletion.
+		helper.Stop()
 		if err := d.ClearResources(cleanupCtx); err != nil {
 			slog.Error("Could not clear radio resources during shutdown", "error", err)
 		}
-		helper.Stop()
 	}()
 	d.SetHelper(helper)
 

@@ -22,7 +22,6 @@ var supportedProducts = usb.ProductMap{
 
 type deviceInfo struct {
 	name       string
-	deviceType draapi.DeviceType
 	usb        *usb.Device
 	attributes map[resourcev1.QualifiedName]resourcev1.DeviceAttribute
 }
@@ -37,11 +36,19 @@ func (d *Driver) driverResourcesLocked() resourceslice.DriverResources {
 	}
 	sort.Slice(devices, func(i, j int) bool { return devices[i].Name < devices[j].Name })
 
+	const maxDevicesPerSlice = 128
+	slices := make([]resourceslice.Slice, 0, (len(devices)+maxDevicesPerSlice-1)/maxDevicesPerSlice)
+	if len(devices) == 0 {
+		slices = append(slices, resourceslice.Slice{})
+	}
+	for start := 0; start < len(devices); start += maxDevicesPerSlice {
+		end := min(start+maxDevicesPerSlice, len(devices))
+		slices = append(slices, resourceslice.Slice{Devices: devices[start:end]})
+	}
+
 	return resourceslice.DriverResources{
 		Pools: map[string]resourceslice.Pool{
-			d.poolName: {
-				Slices: []resourceslice.Slice{{Devices: devices}},
-			},
+			d.poolName: {Slices: slices},
 		},
 	}
 }
@@ -103,7 +110,15 @@ func deviceName(device *usb.Device, deviceType draapi.DeviceType) string {
 	if identity == "" {
 		identity = fmt.Sprintf("%d-%d", device.Bus, device.Dev)
 	}
-	return sanitizeDeviceName(string(deviceType) + "-" + identity)
+	base := sanitizeDeviceName(string(deviceType) + "-" + identity)
+	hashInput := fmt.Sprintf("%s/%d/%d", identity, device.Bus, device.Dev)
+	sum := sha256.Sum256([]byte(hashInput))
+	suffix := hex.EncodeToString(sum[:4])
+	maxBaseLength := 63 - len(suffix) - 1
+	if len(base) > maxBaseLength {
+		base = strings.TrimRight(base[:maxBaseLength], "-")
+	}
+	return base + "-" + suffix
 }
 
 func sanitizeDeviceName(value string) string {

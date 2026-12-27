@@ -47,10 +47,15 @@ var _ = Describe("Manager", Ordered, func() {
 		Expect(err).NotTo(HaveOccurred(), "Failed to install CRDs")
 
 		By("deploying the controller-manager")
-		cmd = exec.Command("make", "deploy", fmt.Sprintf("IMG=%s", managerImage))
+		cmd = exec.Command("make", "deploy", fmt.Sprintf("IMG=%s", managerImage), fmt.Sprintf("DRA_IMG=%s", draDriverImage))
 		out, err := utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred(), "Failed to deploy the controller-manager")
 		Expect(out).To(ContainSubstring("deployment.apps/k8s-radio-controller-manager created"))
+
+		By("waiting for the DRA driver DaemonSet")
+		cmd = exec.Command("kubectl", "rollout", "status", "daemonset/dra-driver", "-n", namespace, "--timeout=120s")
+		_, err = utils.Run(cmd)
+		Expect(err).NotTo(HaveOccurred(), "Failed to wait for the DRA driver")
 	})
 
 	// After all tests have been executed, clean up by undeploying the controller, uninstalling CRDs,
@@ -227,6 +232,24 @@ spec:
 				output, err = utils.Run(cmd)
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(output).To(ContainSubstring("hackrf_sweep"))
+
+				cmd = exec.Command("kubectl", "get",
+					"resourceclaimtemplate", "e2e-sweep-hackrf",
+					"-o", "jsonpath={.spec.spec.devices.requests[0].exactly.deviceClassName}",
+					"-n", namespace,
+				)
+				output, err = utils.Run(cmd)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(output).To(Equal("hackrf.frelon.se"))
+
+				cmd = exec.Command("kubectl", "get",
+					"pods", "e2e-sweep-hackrf",
+					"-o", "jsonpath={.spec.resourceClaims[0].resourceClaimTemplateName}",
+					"-n", namespace,
+				)
+				output, err = utils.Run(cmd)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(output).To(Equal("e2e-sweep-hackrf"))
 			}
 			Eventually(verifySweepPod).Should(Succeed())
 		})

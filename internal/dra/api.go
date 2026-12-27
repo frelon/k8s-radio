@@ -16,9 +16,8 @@ const (
 	// families. DeviceClass selectors distinguish their capabilities.
 	DriverName = "radio.frelon.se"
 
-	// DeviceClass names include the namePrefix applied by config/default.
-	HackRFDeviceClass     = "k8s-radio-hackrf.frelon.se"
-	RtlSdrDeviceClass     = "k8s-radio-rtl-sdr.frelon.se"
+	HackRFDeviceClass     = "hackrf.frelon.se"
+	RtlSdrDeviceClass     = "rtl-sdr.frelon.se"
 	RadioClaimName        = "radio"
 	AttributeDomain       = "frelon.se"
 	TypeAttribute         = "frelon.se/type"

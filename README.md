@@ -40,7 +40,7 @@ At manager startup, the controller reads the host's `/etc/group` through a read-
 
 ## DRA allocation
 
-The default deployment uses Kubernetes DRA rather than the legacy device-plugin allocator. It requires Kubernetes 1.38 or later, DRA enabled on the control plane and kubelets, and a container runtime with CDI support. The `dra-driver` DaemonSet discovers HackRF and RTL-SDR USB devices, publishes `ResourceSlice` objects, and prepares exclusive CDI access for each allocated Pod.
+The default deployment uses Kubernetes DRA rather than the legacy device-plugin allocator. It requires Kubernetes 1.38 or later, DRA enabled on the control plane and kubelets, and a container runtime with CDI support. The `dra-driver` DaemonSet discovers HackRF and RTL-SDR USB devices, publishes `ResourceSlice` objects, and prepares exclusive CDI access for each allocated Pod. The node agent uses UID 0 only to write root-owned kubelet/CDI directories; it runs without `privileged` mode, with all capabilities dropped and no privilege escalation. Workload Pods remain non-root.
 
 Each radio-owning custom resource creates an owned `ResourceClaimTemplate` and references it from its Pod. Hardware-specific resources request their corresponding DeviceClass. A common demodulator can use a prioritized `firstAvailable` request to select HackRF first and RTL-SDR second when both are compatible. Allocation is decided per Pod by the scheduler; an existing Pod is not migrated when devices change.
 

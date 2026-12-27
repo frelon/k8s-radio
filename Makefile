@@ -11,7 +11,7 @@ YEAR ?= $(shell date +%Y)
 
 KIND_NAME ?= kind-radio
 # ENVTEST_K8S_VERSION refers to the version of kubebuilder assets to be downloaded by envtest binary.
-ENVTEST_K8S_VERSION = 1.36.0
+ENVTEST_K8S_VERSION = 1.38.0
 
 # Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
 ifeq (,$(shell go env GOBIN))
@@ -223,7 +223,7 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 	@echo "CWBEACON_IMG=${CWBEACON_IMG}" >> config/manager/.env
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	cd config/dra && $(KUSTOMIZE) edit set image dra-driver=${DRA_IMG}
-	$(KUSTOMIZE) build config/default | $(KUBECTL) apply -f -
+	$(KUSTOMIZE) build config/all | $(KUBECTL) apply -f -
 	# Wait for the manager (webhook server) before creating resources that
 	# pass through the admission webhooks.
 	$(KUBECTL) wait --for=condition=Available deployment/k8s-radio-controller-manager -n k8s-radio-system --timeout=120s
@@ -232,7 +232,7 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 .PHONY: undeploy
 undeploy: ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
 	$(KUSTOMIZE) build config/samples | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
-	$(KUSTOMIZE) build config/default | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
+	$(KUSTOMIZE) build config/all | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
 
 CERT_MANAGER_URL = https://github.com/cert-manager/cert-manager/releases/download/v1.18.2/cert-manager.yaml
 

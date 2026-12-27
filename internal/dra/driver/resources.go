@@ -150,6 +150,10 @@ func sanitizeDeviceName(value string) string {
 }
 
 func stringAttribute(value string) resourcev1.DeviceAttribute {
+	if len(value) > 64 {
+		sum := sha256.Sum256([]byte(value))
+		value = hex.EncodeToString(sum[:])
+	}
 	return resourcev1.DeviceAttribute{StringValue: &value}
 }
 

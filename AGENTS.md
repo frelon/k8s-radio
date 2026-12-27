@@ -2,25 +2,41 @@
 
 ## Current Project Status
 
-- k8s-radio is a Kubernetes operator that exposes SDR devices to a cluster through device plugins.
+- k8s-radio is a Kubernetes operator that exposes SDR devices to a cluster using Kubernetes Dynamic Resource Allocation (DRA).
 - The project uses the single-group layout with APIs in `radio.frelon.se/v1beta1` under `api/v1beta1`.
 - Implemented resources are `RtlSdrReceiver`, `HackRFReceiver`, `HackRFTransmitter`, `Sweep`, `FT8Beacon`, and `CWBeacon`.
-- The manager and device-plugin components support RTL-SDR and HackRF receivers and transmitters, spectrum sweeps, and FT8/CW beacon workflows.
+- The manager and DRA driver support RTL-SDR and HackRF receivers and transmitters, spectrum sweeps, and FT8/CW beacon workflows. The legacy device-plugin is retained only for rollback and is not used by the default deployment.
 - Defaulting and validating webhooks are implemented for `HackRFTransmitter`, `Sweep`, `FT8Beacon`, and `CWBeacon`.
 
-**Pod security requirement:** All Pods must run with an appropriate `securityContext`, preferably as non-root (`runAsNonRoot: true`) and without Linux capabilities (drop all capabilities with `capabilities.drop: ["ALL"]`).
+**Pod security requirement:** Workload Pods must run with an appropriate `securityContext`, preferably as non-root (`runAsNonRoot: true`) and without Linux capabilities (drop all capabilities with `capabilities.drop: ["ALL"]`). The node-local DRA driver is the documented exception: UID 0 is needed for root-owned kubelet/CDI directories, but `privileged` mode is disabled, all capabilities are dropped, and privilege escalation is forbidden.
+
+## Dynamic Resource Allocation (DRA)
+
+- Default radio allocation is **exclusive DRA**. Frequency sharing, a broker/proxy, and shared raw USB claims are not implemented.
+- DRA requires Kubernetes 1.38 or later with DRA enabled on the control plane and kubelets, plus a CDI-capable container runtime. Envtest also uses Kubernetes 1.38.
+- The driver in `cmd/dra-driver` and `internal/dra/driver` is named `radio.frelon.se`. It discovers USB radios and publishes `ResourceSlice` objects. DeviceClasses are `hackrf.frelon.se` and `rtl-sdr.frelon.se`.
+- Radio controllers create owned, namespaced `ResourceClaimTemplate` objects and reference them from Pod `spec.resourceClaims` and container `resources.claims`. The scheduler allocates devices per Pod. `internal/dra` also provides exact and prioritized `firstAvailable` request builders for HackRF-first/RTL-SDR-second selection.
+- `internal/controller/dra.go` replaces immutable templates and Pods when allocation-affecting configuration changes and waits for confirmed deletion before recreating them.
+- Driver state and CDI cleanup are scoped by pool. CDI identities rotate when a radio's USB host path changes, and stale files are removed only for the current pool and known claims.
+- `config/device-plugin` is retained only for rollback. Never run the legacy allocator and the DRA driver concurrently for the same radios.
 
 ## Project Structure
 
 **Single-group layout (default):**
 ```
-cmd/main.go                    Manager entry (registers controllers/webhooks)
+cmd/manager/main.go            Manager entry (registers controllers/webhooks)
+cmd/dra-driver/main.go         Node-local DRA driver entry
 api/<version>/*_types.go       CRD schemas (+kubebuilder markers)
 api/<version>/zz_generated.*   Auto-generated (DO NOT EDIT)
-internal/controller/*          Reconciliation logic
+internal/controller/*          Reconciliation logic and DRA Pod/claim lifecycle
+internal/dra/                  Shared DRA API types and request builders
+internal/dra/driver/*          USB discovery, ResourceSlices, CDI, and state
 internal/webhook/*             Validation/defaulting (if present)
 config/crd/bases/*             Generated CRDs (DO NOT EDIT)
-config/rbac/role.yaml          Generated RBAC (DO NOT EDIT)
+config/rbac/role.yaml          Generated manager RBAC (DO NOT EDIT)
+config/dra/*                   DRA DaemonSet, RBAC, and DeviceClasses
+config/all/*                   Aggregate manager + DRA deployment
+config/device-plugin/*         Legacy allocator retained for rollback only
 config/samples/*               Example CRs (edit these)
 Makefile                       Build/test/deploy commands
 PROJECT                        Kubebuilder metadata Auto-generated (DO NOT EDIT)
@@ -160,6 +176,8 @@ make run               # Run locally (uses current kubeconfig context)
 
 Tests use **Ginkgo + Gomega** (BDD style). Check `suite_test.go` for setup.
 
+Hardware-backed tests require an isolated Kind cluster and attached SDRs. A CWBeacon can be verified with an `RtlSdrReceiver` tuned to the same center frequency; the CW tone is at `frequency + audioFrequency`. Allow for RF frequency error when interpreting the spectrum. Transmitting requires explicit authorization and a suitable antenna or dummy load; never apply sample transmitters or beacons unintentionally.
+
 ## Deployment Workflow
 
 ```bash
@@ -168,15 +186,20 @@ make manifests generate
 
 # 2. Build & deploy
 export IMG=<registry>/<project>:tag
-make docker-build docker-push IMG=$IMG  # Or: kind load docker-image $IMG --name <cluster>
-make deploy IMG=$IMG
+export DRA_IMG=<registry>/dra-driver:tag
+make docker-build docker-push IMG=$IMG DRA_IMG=$DRA_IMG  # Or load images with kind
+make deploy IMG=$IMG DRA_IMG=$DRA_IMG
 
-# 3. Test
-kubectl apply -k config/samples/
+# 3. Test only the intended CRs; do not apply sample transmitters/beacons unintentionally
+kubectl apply -f <specific-test-cr.yaml>
 
 # 4. Debug
 kubectl logs -n <project>-system deployment/<project>-controller-manager -c manager -f
+kubectl logs -n <project>-system daemonset/dra-driver -c driver -f
+kubectl get resourceslices,resourceclaims -A
 ```
+
+`make deploy` uses the aggregate `config/all` kustomization (manager + DRA), not `config/default` alone. `DRA_IMG` selects the DRA driver image. The legacy device-plugin is not part of the default deployment; disable it before starting DRA for the same radios.
 
 ### API Design
 
@@ -314,6 +337,8 @@ make docker-build docker-push IMG=$IMG
 ## References
 
 ### Essential Reading
+- **Kubernetes DRA**: https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/
+- **DRA workload allocation**: https://kubernetes.io/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/
 - **Kubebuilder Book**: https://book.kubebuilder.io (comprehensive guide)
 - **controller-runtime FAQ**: https://github.com/kubernetes-sigs/controller-runtime/blob/main/FAQ.md (common patterns and questions)
 - **Good Practices**: https://book.kubebuilder.io/reference/good-practices.html (why reconciliation is idempotent, status conditions, etc.)

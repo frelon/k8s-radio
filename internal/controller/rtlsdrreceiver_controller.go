@@ -134,11 +134,6 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 
 	args = append(args, "-p", strconv.Itoa(listenPort))
 
-	runAsNonRoot := true
-	readOnlyRootFilesystem := true
-	allowPrivilegeEscalation := false
-	userID := int64(65532)
-
 	image := r.Image
 	if image == "" {
 		image = RtlSdrDefaultImage
@@ -159,25 +154,11 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 						RtlSdrResourceName: *resource.NewQuantity(1, resource.DecimalSI),
 					},
 				},
-				SecurityContext: &corev1.SecurityContext{
-					// Run the receiver as an unprivileged user. USB device-node
-					// permissions must allow this user to open the allocated device.
-					RunAsNonRoot:             &runAsNonRoot,
-					RunAsUser:                &userID,
-					ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
-					AllowPrivilegeEscalation: &allowPrivilegeEscalation,
-					Capabilities: &corev1.Capabilities{
-						Drop: []corev1.Capability{dropAllCapability},
-					},
-				},
+				SecurityContext: nonRootContainerSecurityContext(),
 			},
 		},
 	}
-	if len(r.SupplementalGroups) > 0 {
-		pod.Spec.SecurityContext = &corev1.PodSecurityContext{
-			SupplementalGroups: append([]int64(nil), r.SupplementalGroups...),
-		}
-	}
+	setSupplementalGroups(pod, r.SupplementalGroups)
 
 	if err := controllerutil.SetControllerReference(receiver, pod, r.Scheme); err != nil {
 		meta.SetStatusCondition(&receiver.Status.Conditions, metav1.Condition{

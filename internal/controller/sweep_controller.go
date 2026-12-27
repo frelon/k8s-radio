@@ -68,8 +68,6 @@ const (
 	// Pod and the label value identifying sweep Pods.
 	SweepPodContainerName = "sweep"
 
-	dropAllCapability = "ALL"
-
 	// defaultSignalFlushInterval is how often detected signals are published
 	// to the Sweep status while a sweep streams.
 	defaultSignalFlushInterval = 5 * time.Second
@@ -126,6 +124,10 @@ type SweepReconciler struct {
 
 	HackRFImage string
 	RtlSdrImage string
+
+	// Supplemental groups for the host device groups, when available.
+	HackRFSupplementalGroups []int64
+	RtlSdrSupplementalGroups []int64
 
 	// LogStreamer streams the stdout of Sweep Pods. When it is nil, no
 	// signals are detected and the Sweep status stays without signals.
@@ -221,6 +223,12 @@ func (r *SweepReconciler) podForSweep(sweep *radiov1beta1.Sweep) (*corev1.Pod, e
 			Containers:    []corev1.Container{*container},
 		},
 	}
+	if sweep.Spec.Device.HackRF != nil {
+		setSupplementalGroups(pod, r.HackRFSupplementalGroups)
+	} else {
+		setSupplementalGroups(pod, r.RtlSdrSupplementalGroups)
+	}
+
 	pod.Name = sweep.Name
 	pod.Namespace = sweep.Namespace
 	pod.Labels = map[string]string{
@@ -271,10 +279,6 @@ func (r *SweepReconciler) containerForHackRF(sweep *radiov1beta1.Sweep, binWidth
 		image = HackRFDefaultImage
 	}
 
-	readOnlyRootFilesystem := true
-	allowPrivilegeEscalation := false
-	userID := int64(0)
-
 	return &corev1.Container{
 		Name:    SweepPodContainerName,
 		Image:   image,
@@ -285,16 +289,7 @@ func (r *SweepReconciler) containerForHackRF(sweep *radiov1beta1.Sweep, binWidth
 				HackRFResourceName: *resource.NewQuantity(1, resource.DecimalSI),
 			},
 		},
-		SecurityContext: &corev1.SecurityContext{
-			// USB device nodes are root-owned. UID 0 can use the owner
-			// read/write bits without any additional capabilities.
-			RunAsUser:                &userID,
-			ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
-			AllowPrivilegeEscalation: &allowPrivilegeEscalation,
-			Capabilities: &corev1.Capabilities{
-				Drop: []corev1.Capability{dropAllCapability},
-			},
-		},
+		SecurityContext: nonRootContainerSecurityContext(),
 	}
 }
 
@@ -323,10 +318,6 @@ func (r *SweepReconciler) containerForRtlSdr(sweep *radiov1beta1.Sweep, binWidth
 		image = RtlSdrDefaultImage
 	}
 
-	readOnlyRootFilesystem := true
-	runAsNonRoot := true
-	userID := int64(65532)
-
 	return &corev1.Container{
 		Name:    SweepPodContainerName,
 		Image:   image,
@@ -337,11 +328,7 @@ func (r *SweepReconciler) containerForRtlSdr(sweep *radiov1beta1.Sweep, binWidth
 				RtlSdrResourceName: *resource.NewQuantity(1, resource.DecimalSI),
 			},
 		},
-		SecurityContext: &corev1.SecurityContext{
-			RunAsNonRoot:           &runAsNonRoot,
-			ReadOnlyRootFilesystem: &readOnlyRootFilesystem,
-			RunAsUser:              &userID,
-		},
+		SecurityContext: nonRootContainerSecurityContext(),
 	}
 }
 

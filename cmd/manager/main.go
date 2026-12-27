@@ -165,7 +165,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	rtlSdrSupplementalGroups := discoverRtlSdrSupplementalGroups(defaultRtlSdrGroupFile)
+	rtlSdrSupplementalGroups := discoverSupplementalGroups(defaultGroupFile, rtlSdrGroupName)
+	hackRFSupplementalGroups := discoverSupplementalGroups(defaultGroupFile, hackRFGroupName)
 	if err := (&controller.RtlSdrReceiverReconciler{
 		Client:             mgr.GetClient(),
 		Scheme:             mgr.GetScheme(),
@@ -176,17 +177,19 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.HackRFReceiverReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		Image:  os.Getenv("HACKRF_IMG"),
+		Client:             mgr.GetClient(),
+		Scheme:             mgr.GetScheme(),
+		Image:              os.Getenv("HACKRF_IMG"),
+		SupplementalGroups: hackRFSupplementalGroups,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "hackrfreceiver")
 		os.Exit(1)
 	}
 	if err := (&controller.HackRFTransmitterReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		Image:  os.Getenv("HACKRF_IMG"),
+		Client:             mgr.GetClient(),
+		Scheme:             mgr.GetScheme(),
+		Image:              os.Getenv("HACKRF_IMG"),
+		SupplementalGroups: hackRFSupplementalGroups,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "hackrftransmitter")
 		os.Exit(1)
@@ -197,11 +200,13 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.SweepReconciler{
-		Client:      mgr.GetClient(),
-		Scheme:      mgr.GetScheme(),
-		HackRFImage: os.Getenv("HACKRF_IMG"),
-		RtlSdrImage: os.Getenv("RTLSDR_IMG"),
-		LogStreamer: &controller.KubernetesLogStreamer{Clientset: clientset},
+		Client:                   mgr.GetClient(),
+		Scheme:                   mgr.GetScheme(),
+		HackRFImage:              os.Getenv("HACKRF_IMG"),
+		RtlSdrImage:              os.Getenv("RTLSDR_IMG"),
+		HackRFSupplementalGroups: hackRFSupplementalGroups,
+		RtlSdrSupplementalGroups: rtlSdrSupplementalGroups,
+		LogStreamer:              &controller.KubernetesLogStreamer{Clientset: clientset},
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "sweep")
 		os.Exit(1)

@@ -54,6 +54,9 @@ type HackRFReceiverReconciler struct {
 	Scheme *runtime.Scheme
 
 	Image string
+
+	// SupplementalGroups contains the host HackRF group's GID, when available.
+	SupplementalGroups []int64
 }
 
 // +kubebuilder:rbac:groups=radio.frelon.se,resources=hackrfreceivers,verbs=get;list;watch;create;update;patch;delete
@@ -126,10 +129,6 @@ func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFR
 		image = HackRFDefaultImage
 	}
 
-	readOnlyRootFilesystem := true
-	allowPrivilegeEscalation := false
-	userID := int64(0)
-
 	pod := &corev1.Pod{
 		Spec: corev1.PodSpec{
 			Containers: []corev1.Container{
@@ -148,20 +147,13 @@ func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFR
 							HackRFResourceName: *resource.NewQuantity(1, resource.DecimalSI),
 						},
 					},
-					SecurityContext: &corev1.SecurityContext{
-						// USB device nodes are root-owned. UID 0 can use the owner
-						// read/write bits without any additional capabilities.
-						RunAsUser:                &userID,
-						ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
-						AllowPrivilegeEscalation: &allowPrivilegeEscalation,
-						Capabilities: &corev1.Capabilities{
-							Drop: []corev1.Capability{"ALL"},
-						},
-					},
+					SecurityContext: nonRootContainerSecurityContext(),
 				},
 			},
 		},
 	}
+	setSupplementalGroups(pod, r.SupplementalGroups)
+
 	pod.Name = receiver.Name
 	pod.Namespace = receiver.Namespace
 	pod.Labels = map[string]string{

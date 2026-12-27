@@ -308,9 +308,6 @@ func (r *CWBeaconReconciler) modulatorPod(beacon *radiov1beta1.CWBeacon, service
 		image = cwBeaconDefaultImage
 	}
 
-	runAsNonRoot := true
-	readOnlyRootFilesystem := true
-	allowPrivilegeEscalation := false
 	automountServiceAccountToken := false
 	terminationGracePeriod := int64(10)
 
@@ -348,14 +345,7 @@ func (r *CWBeaconReconciler) modulatorPod(beacon *radiov1beta1.CWBeacon, service
 							corev1.ResourceMemory: resource.MustParse("512Mi"),
 						},
 					},
-					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:             &runAsNonRoot,
-						ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
-						AllowPrivilegeEscalation: &allowPrivilegeEscalation,
-						Capabilities: &corev1.Capabilities{
-							Drop: []corev1.Capability{dropAllCapability},
-						},
-					},
+					SecurityContext: nonRootContainerSecurityContext(),
 				},
 			},
 		},

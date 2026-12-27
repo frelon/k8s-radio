@@ -26,6 +26,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -91,9 +92,13 @@ var _ = Describe("Sweep controller", func() {
 		pod.Name = sweepName
 		pod.Namespace = sweepNamespace
 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, pod))).To(Succeed())
+		template := &resourcev1.ResourceClaimTemplate{}
+		template.Name = sweepName
+		template.Namespace = sweepNamespace
+		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, template))).To(Succeed())
 	})
 
-	It("creates one owned Pod wired to the HackRF device-plugin", func() {
+	It("creates one owned Pod wired to a HackRF DRA claim", func() {
 		Expect(k8sClient.Create(ctx, sweep)).To(Succeed())
 		reconcileSweep()
 
@@ -110,11 +115,17 @@ var _ = Describe("Sweep controller", func() {
 			"-w", "100000",
 		}))
 
-		device, ok := container.Resources.Limits[HackRFResourceName]
-		Expect(ok).To(BeTrue())
-		Expect(device.Value()).To(Equal(int64(1)))
-		_, ok = container.Resources.Limits[RtlSdrResourceName]
-		Expect(ok).To(BeFalse())
+		Expect(container.Resources.Limits).NotTo(HaveKey(HackRFResourceName))
+		Expect(container.Resources.Limits).NotTo(HaveKey(RtlSdrResourceName))
+		Expect(pod.Spec.ResourceClaims).To(HaveLen(1))
+		Expect(container.Resources.Claims).To(Equal([]corev1.ResourceClaim{{Name: "radio", Request: "radio"}}))
+
+		template := &resourcev1.ResourceClaimTemplate{}
+		Expect(k8sClient.Get(ctx, sweepKey, template)).To(Succeed())
+		request := template.Spec.Spec.Devices.Requests[0]
+		Expect(request.Exactly).NotTo(BeNil())
+		Expect(request.Exactly.DeviceClassName).To(Equal("hackrf.frelon.se"))
+		Expect(request.Exactly.Selectors).NotTo(BeEmpty())
 
 		Expect(container.SecurityContext).NotTo(BeNil())
 		Expect(container.SecurityContext.RunAsUser).NotTo(BeNil())
@@ -161,7 +172,7 @@ var _ = Describe("Sweep controller", func() {
 		Expect(container.Args).To(ContainElements("-f", "88:109", "-l", "16"))
 	})
 
-	It("creates one owned Pod wired to the RTL-SDR device-plugin", func() {
+	It("creates one owned Pod wired to an RTL-SDR DRA claim", func() {
 		sweep.Spec = radiov1beta1.SweepSpec{
 			Device: radiov1beta1.SweepDevice{
 				RtlSdr: &radiov1beta1.RtlSdrSweepDevice{
@@ -189,11 +200,17 @@ var _ = Describe("Sweep controller", func() {
 			"-",
 		}))
 
-		device, ok := container.Resources.Limits[RtlSdrResourceName]
-		Expect(ok).To(BeTrue())
-		Expect(device.Value()).To(Equal(int64(1)))
-		_, ok = container.Resources.Limits[HackRFResourceName]
-		Expect(ok).To(BeFalse())
+		Expect(container.Resources.Limits).NotTo(HaveKey(HackRFResourceName))
+		Expect(container.Resources.Limits).NotTo(HaveKey(RtlSdrResourceName))
+		Expect(pod.Spec.ResourceClaims).To(HaveLen(1))
+		Expect(container.Resources.Claims).To(Equal([]corev1.ResourceClaim{{Name: "radio", Request: "radio"}}))
+
+		template := &resourcev1.ResourceClaimTemplate{}
+		Expect(k8sClient.Get(ctx, sweepKey, template)).To(Succeed())
+		request := template.Spec.Spec.Devices.Requests[0]
+		Expect(request.Exactly).NotTo(BeNil())
+		Expect(request.Exactly.DeviceClassName).To(Equal("rtl-sdr.frelon.se"))
+		Expect(request.Exactly.Selectors).NotTo(BeEmpty())
 
 		Expect(container.SecurityContext).NotTo(BeNil())
 		Expect(container.SecurityContext.RunAsUser).NotTo(BeNil())
@@ -422,6 +439,9 @@ var _ = Describe("Sweep signal detection", func() {
 		pod := &corev1.Pod{}
 		pod.Name, pod.Namespace = detectSweepName, "default"
 		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, pod))).To(Succeed())
+		template := &resourcev1.ResourceClaimTemplate{}
+		template.Name, template.Namespace = detectSweepName, "default"
+		Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, template))).To(Succeed())
 	})
 
 	// setRunning marks the sweep Pod as running and reconciles, which

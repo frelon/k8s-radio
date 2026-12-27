@@ -26,6 +26,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -37,10 +38,10 @@ import (
 	ref "k8s.io/client-go/tools/reference"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	radiov1beta1 "github.com/frelon/k8s-radio/api/v1beta1"
+	draapi "github.com/frelon/k8s-radio/internal/dra"
 )
 
 const (
@@ -160,27 +161,20 @@ func (r *SweepReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, fmt.Errorf("failed to get Sweep: %w", err)
 	}
 
-	pod := &corev1.Pod{}
-	if err := r.Get(ctx, req.NamespacedName, pod); err != nil {
-		if !apierrors.IsNotFound(err) {
-			return ctrl.Result{}, fmt.Errorf("failed to get sweep Pod: %w", err)
-		}
-
-		pod, err = r.podForSweep(sweep)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-
-		logger.Info("Creating sweep Pod", "pod", pod.Name)
-		if err := r.Create(ctx, pod); err != nil {
-			return ctrl.Result{}, fmt.Errorf("failed to create sweep Pod: %w", err)
-		}
+	template, desiredPod, err := r.podForSweep(sweep)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 
-	if !metav1.IsControlledBy(pod, sweep) {
-		return ctrl.Result{}, fmt.Errorf("sweep Pod %q is not controlled by Sweep", pod.Name)
+	pod, ready, err := EnsureRadioResources(ctx, r.Client, r.Scheme, sweep, template, desiredPod)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if !ready {
+		return ctrl.Result{Requeue: true}, nil
 	}
 
+	logger.Info("Reconciled sweep Pod", "pod", pod.Name)
 	if pod.Status.Phase == corev1.PodRunning {
 		// Rows stream into the signal detector only while the sweep is
 		// producing rows. A stream of a terminated Pod ends at the log
@@ -195,25 +189,40 @@ func (r *SweepReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	return ctrl.Result{}, nil
 }
 
-func (r *SweepReconciler) podForSweep(sweep *radiov1beta1.Sweep) (*corev1.Pod, error) {
+func (r *SweepReconciler) podForSweep(sweep *radiov1beta1.Sweep) (*resourcev1.ResourceClaimTemplate, *corev1.Pod, error) {
+	if sweep.Spec.Device.HackRF != nil && sweep.Spec.Device.RtlSdr != nil {
+		return nil, nil, fmt.Errorf("exactly one of hackrf or rtlSdr device must be set")
+	}
+	if sweep.Spec.Device.HackRF == nil && sweep.Spec.Device.RtlSdr == nil {
+		return nil, nil, fmt.Errorf("exactly one of hackrf or rtlSdr device must be set")
+	}
+	if err := validateFrequencyRange(sweep.Spec.Range); err != nil {
+		return nil, nil, err
+	}
+
 	binWidth := defaultBinWidth(sweep)
-
 	var container *corev1.Container
-
+	var deviceType draapi.DeviceType
 	switch {
-	case sweep.Spec.Device.HackRF != nil && sweep.Spec.Device.RtlSdr != nil:
-		return nil, fmt.Errorf("exactly one of hackrf or rtlSdr device must be set")
 	case sweep.Spec.Device.HackRF != nil:
 		container = r.containerForHackRF(sweep, binWidth)
+		deviceType = draapi.DeviceTypeHackRF
 	case sweep.Spec.Device.RtlSdr != nil:
 		container = r.containerForRtlSdr(sweep, binWidth)
-	default:
-		return nil, fmt.Errorf("exactly one of hackrf or rtlSdr device must be set")
+		deviceType = draapi.DeviceTypeRtlSdr
 	}
 
-	if err := validateFrequencyRange(sweep.Spec.Range); err != nil {
-		return nil, err
+	request, err := draapi.ExactRequest(deviceType, draapi.Requirements{
+		Range: &draapi.FrequencyRange{
+			Start: sweep.Spec.Range.Start.Value(),
+			Stop:  sweep.Spec.Range.Stop.Value(),
+		},
+		Receive: true,
+	})
+	if err != nil {
+		return nil, nil, err
 	}
+	template := draapi.NewResourceClaimTemplate(sweep.Name, sweep.Namespace, request)
 
 	pod := &corev1.Pod{
 		Spec: corev1.PodSpec{
@@ -222,6 +231,9 @@ func (r *SweepReconciler) podForSweep(sweep *radiov1beta1.Sweep) (*corev1.Pod, e
 			RestartPolicy: corev1.RestartPolicyOnFailure,
 			Containers:    []corev1.Container{*container},
 		},
+	}
+	if err := draapi.AttachRadioClaim(pod, SweepPodContainerName, template.Name); err != nil {
+		return nil, nil, err
 	}
 	if sweep.Spec.Device.HackRF != nil {
 		setSupplementalGroups(pod, r.HackRFSupplementalGroups)
@@ -237,11 +249,7 @@ func (r *SweepReconciler) podForSweep(sweep *radiov1beta1.Sweep) (*corev1.Pod, e
 		managedByLabel:   managedByValue,
 	}
 
-	if err := controllerutil.SetControllerReference(sweep, pod, r.Scheme); err != nil {
-		return nil, fmt.Errorf("failed to set sweep Pod owner reference: %w", err)
-	}
-
-	return pod, nil
+	return template, pod, nil
 }
 
 // containerForHackRF builds a container running hackrf_sweep. hackrf_sweep
@@ -280,15 +288,10 @@ func (r *SweepReconciler) containerForHackRF(sweep *radiov1beta1.Sweep, binWidth
 	}
 
 	return &corev1.Container{
-		Name:    SweepPodContainerName,
-		Image:   image,
-		Command: sweepCommand(timeoutTool, hackRFSweepTool, sweep.Spec.Duration),
-		Args:    args,
-		Resources: corev1.ResourceRequirements{
-			Limits: corev1.ResourceList{
-				HackRFResourceName: *resource.NewQuantity(1, resource.DecimalSI),
-			},
-		},
+		Name:            SweepPodContainerName,
+		Image:           image,
+		Command:         sweepCommand(timeoutTool, hackRFSweepTool, sweep.Spec.Duration),
+		Args:            args,
 		SecurityContext: nonRootContainerSecurityContext(),
 	}
 }
@@ -319,15 +322,10 @@ func (r *SweepReconciler) containerForRtlSdr(sweep *radiov1beta1.Sweep, binWidth
 	}
 
 	return &corev1.Container{
-		Name:    SweepPodContainerName,
-		Image:   image,
-		Command: []string{"/bin/" + rtlSdrSweepTool},
-		Args:    args,
-		Resources: corev1.ResourceRequirements{
-			Limits: corev1.ResourceList{
-				RtlSdrResourceName: *resource.NewQuantity(1, resource.DecimalSI),
-			},
-		},
+		Name:            SweepPodContainerName,
+		Image:           image,
+		Command:         []string{"/bin/" + rtlSdrSweepTool},
+		Args:            args,
 		SecurityContext: nonRootContainerSecurityContext(),
 	}
 }
@@ -476,6 +474,7 @@ func (r *SweepReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&radiov1beta1.Sweep{}).
 		Owns(&corev1.Pod{}).
+		Owns(&resourcev1.ResourceClaimTemplate{}).
 		Named(SweepPodContainerName).
 		Complete(r)
 }

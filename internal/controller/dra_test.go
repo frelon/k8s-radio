@@ -8,7 +8,6 @@ import (
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	resourcev1 "k8s.io/api/resource/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -23,7 +22,6 @@ var _ = Describe("DRA resource lifecycle", func() {
 		namespace = "default"
 	)
 	ctx := context.Background()
-	key := types.NamespacedName{Name: name, Namespace: namespace}
 	var owner *radiov1beta1.HackRFReceiver
 
 	BeforeEach(func() {
@@ -52,14 +50,57 @@ var _ = Describe("DRA resource lifecycle", func() {
 
 		template, pod, err = testRadioObjects(101_000_000)
 		Expect(err).NotTo(HaveOccurred())
+		var created *corev1.Pod
+		for range 3 {
+			created, ready, err = EnsureRadioResources(ctx, k8sClient, k8sClient.Scheme(), owner, template, pod)
+			Expect(err).NotTo(HaveOccurred())
+			if ready {
+				break
+			}
+		}
+		Expect(ready).To(BeTrue())
+		Expect(created.Spec.Containers[0].Args[1]).To(Equal("101000000"))
+	})
+
+	It("waits for finalized objects to be deleted before replacement", func() {
+		template, pod, err := testRadioObjects(100_000_000)
+		Expect(err).NotTo(HaveOccurred())
+		_, ready, err := EnsureRadioResources(ctx, k8sClient, k8sClient.Scheme(), owner, template, pod)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(ready).To(BeTrue())
+
+		currentPod := &corev1.Pod{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, currentPod)).To(Succeed())
+		currentPod.Finalizers = []string{"test.frelon.se/block-pod-delete"}
+		Expect(k8sClient.Update(ctx, currentPod)).To(Succeed())
+		currentTemplate := &resourcev1.ResourceClaimTemplate{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, currentTemplate)).To(Succeed())
+		currentTemplate.Finalizers = []string{"test.frelon.se/block-template-delete"}
+		Expect(k8sClient.Update(ctx, currentTemplate)).To(Succeed())
+
+		template, pod, err = testRadioObjects(101_000_000)
+		Expect(err).NotTo(HaveOccurred())
 		_, ready, err = EnsureRadioResources(ctx, k8sClient, k8sClient.Scheme(), owner, template, pod)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(ready).To(BeFalse())
-		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &corev1.Pod{}))).To(BeTrue())
-		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &resourcev1.ResourceClaimTemplate{}))).To(BeTrue())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, &corev1.Pod{})).To(Succeed())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, &resourcev1.ResourceClaimTemplate{})).To(Succeed())
 
-		created, ready, err := EnsureRadioResources(ctx, k8sClient, k8sClient.Scheme(), owner, template, pod)
-		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, currentPod)).To(Succeed())
+		currentPod.Finalizers = nil
+		Expect(k8sClient.Update(ctx, currentPod)).To(Succeed())
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, currentTemplate)).To(Succeed())
+		currentTemplate.Finalizers = nil
+		Expect(k8sClient.Update(ctx, currentTemplate)).To(Succeed())
+
+		var created *corev1.Pod
+		for i := 0; i < 3; i++ {
+			created, ready, err = EnsureRadioResources(ctx, k8sClient, k8sClient.Scheme(), owner, template, pod)
+			Expect(err).NotTo(HaveOccurred())
+			if ready {
+				break
+			}
+		}
 		Expect(ready).To(BeTrue())
 		Expect(created.Spec.Containers[0].Args[1]).To(Equal("101000000"))
 	})
@@ -74,8 +115,14 @@ var _ = Describe("DRA resource lifecycle", func() {
 
 		template, pod, err = testRadioObjects(101_000_000)
 		Expect(err).NotTo(HaveOccurred())
-		created, ready, err := EnsureRadioResources(ctx, k8sClient, k8sClient.Scheme(), owner, template, pod)
-		Expect(err).NotTo(HaveOccurred())
+		var created *corev1.Pod
+		for range 3 {
+			created, ready, err = EnsureRadioResources(ctx, k8sClient, k8sClient.Scheme(), owner, template, pod)
+			Expect(err).NotTo(HaveOccurred())
+			if ready {
+				break
+			}
+		}
 		Expect(ready).To(BeTrue())
 		Expect(created.Spec.Containers[0].Args[1]).To(Equal("101000000"))
 	})

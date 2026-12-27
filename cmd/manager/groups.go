@@ -8,21 +8,22 @@ import (
 )
 
 const (
-	rtlSdrGroupName        = "rtlsdr"
-	defaultRtlSdrGroupFile = "/host/etc/group"
+	rtlSdrGroupName  = "rtlsdr"
+	hackRFGroupName  = "hackrf"
+	defaultGroupFile = "/host/etc/group"
 )
 
-func discoverRtlSdrSupplementalGroups(path string) []int64 {
-	groupID, err := lookupGroupID(path)
+func discoverSupplementalGroups(path, groupName string) []int64 {
+	groupID, err := lookupGroupID(path, groupName)
 	if err != nil {
-		setupLog.Error(err, "Could not determine RTL-SDR group; continuing without supplemental groups")
+		setupLog.Error(err, "Could not determine device group; continuing without supplemental groups", "group", groupName)
 		return nil
 	}
-	setupLog.Info("Found RTL-SDR group", "group", rtlSdrGroupName, "gid", groupID)
+	setupLog.Info("Found device group", "group", groupName, "gid", groupID)
 	return []int64{groupID}
 }
 
-func lookupGroupID(path string) (int64, error) {
+func lookupGroupID(path, groupName string) (int64, error) {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return 0, fmt.Errorf("read group file: %w", err)
@@ -34,14 +35,14 @@ func lookupGroupID(path string) (int64, error) {
 			continue
 		}
 		fields := strings.Split(line, ":")
-		if len(fields) < 3 || fields[0] != rtlSdrGroupName {
+		if len(fields) < 3 || fields[0] != groupName {
 			continue
 		}
 		groupID, err := strconv.ParseInt(fields[2], 10, 64)
 		if err != nil || groupID <= 0 {
-			return 0, fmt.Errorf("invalid GID for group %q", rtlSdrGroupName)
+			return 0, fmt.Errorf("invalid GID for group %q", groupName)
 		}
 		return groupID, nil
 	}
-	return 0, fmt.Errorf("group %q not found in %s", rtlSdrGroupName, path)
+	return 0, fmt.Errorf("group %q not found in %s", groupName, path)
 }

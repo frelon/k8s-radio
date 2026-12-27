@@ -10,11 +10,9 @@ RUN mkdir /sysroot && \
     zypper --non-interactive --installroot /sysroot clean
 
 FROM scratch AS final
+USER 65532:65532
 COPY --from=build /sysroot /
 COPY --chmod=0755 hack/hackrf-receiver /usr/local/bin/hackrf-receiver
 COPY --chmod=0755 hack/hackrf-transmitter /usr/local/bin/hackrf-transmitter
 
-# USB device nodes are root-owned; the controller drops all capabilities.
-# hadolint ignore=DL3002
-USER 0:0
 ENTRYPOINT ["/usr/local/bin/hackrf-receiver"]

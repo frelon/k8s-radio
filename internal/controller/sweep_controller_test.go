@@ -76,10 +76,12 @@ var _ = Describe("Sweep controller", func() {
 		sweep.Name = sweepName
 		sweep.Namespace = sweepNamespace
 		reconciler = &SweepReconciler{
-			Client:      k8sClient,
-			Scheme:      k8sClient.Scheme(),
-			HackRFImage: "hackrf:test",
-			RtlSdrImage: "rtl-sdr:test",
+			Client:                   k8sClient,
+			Scheme:                   k8sClient.Scheme(),
+			HackRFImage:              "hackrf:test",
+			RtlSdrImage:              "rtl-sdr:test",
+			HackRFSupplementalGroups: []int64{458},
+			RtlSdrSupplementalGroups: []int64{462},
 		}
 	})
 
@@ -116,13 +118,17 @@ var _ = Describe("Sweep controller", func() {
 
 		Expect(container.SecurityContext).NotTo(BeNil())
 		Expect(container.SecurityContext.RunAsUser).NotTo(BeNil())
-		Expect(*container.SecurityContext.RunAsUser).To(Equal(int64(0)))
+		Expect(*container.SecurityContext.RunAsUser).To(Equal(int64(65532)))
+		Expect(container.SecurityContext.RunAsNonRoot).NotTo(BeNil())
+		Expect(*container.SecurityContext.RunAsNonRoot).To(BeTrue())
 		Expect(container.SecurityContext.ReadOnlyRootFilesystem).NotTo(BeNil())
 		Expect(*container.SecurityContext.ReadOnlyRootFilesystem).To(BeTrue())
 		Expect(container.SecurityContext.AllowPrivilegeEscalation).NotTo(BeNil())
 		Expect(*container.SecurityContext.AllowPrivilegeEscalation).To(BeFalse())
 		Expect(container.SecurityContext.Capabilities).NotTo(BeNil())
 		Expect(container.SecurityContext.Capabilities.Drop).To(Equal([]corev1.Capability{"ALL"}))
+		Expect(pod.Spec.SecurityContext).NotTo(BeNil())
+		Expect(pod.Spec.SecurityContext.SupplementalGroups).To(Equal([]int64{458}))
 
 		Expect(pod.Spec.RestartPolicy).To(Equal(corev1.RestartPolicyOnFailure))
 
@@ -195,6 +201,8 @@ var _ = Describe("Sweep controller", func() {
 		Expect(container.SecurityContext.RunAsNonRoot).NotTo(BeNil())
 		Expect(*container.SecurityContext.RunAsNonRoot).To(BeTrue())
 		Expect(*container.SecurityContext.ReadOnlyRootFilesystem).To(BeTrue())
+		Expect(pod.Spec.SecurityContext).NotTo(BeNil())
+		Expect(pod.Spec.SecurityContext.SupplementalGroups).To(Equal([]int64{462}))
 
 		owner := metav1.GetControllerOf(pod)
 		Expect(owner).NotTo(BeNil())

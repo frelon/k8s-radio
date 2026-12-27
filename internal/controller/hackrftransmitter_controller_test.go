@@ -70,9 +70,10 @@ var _ = Describe("HackRFTransmitter controller", func() {
 		transmitter.Name = transmitterName
 		transmitter.Namespace = transmitterNamespace
 		reconciler = &HackRFTransmitterReconciler{
-			Client: k8sClient,
-			Scheme: k8sClient.Scheme(),
-			Image:  "hackrf:test",
+			Client:             k8sClient,
+			Scheme:             k8sClient.Scheme(),
+			Image:              "hackrf:test",
+			SupplementalGroups: []int64{458},
 		}
 	})
 
@@ -113,13 +114,17 @@ var _ = Describe("HackRFTransmitter controller", func() {
 
 		Expect(container.SecurityContext).NotTo(BeNil())
 		Expect(container.SecurityContext.RunAsUser).NotTo(BeNil())
-		Expect(*container.SecurityContext.RunAsUser).To(Equal(int64(0)))
+		Expect(*container.SecurityContext.RunAsUser).To(Equal(int64(65532)))
+		Expect(container.SecurityContext.RunAsNonRoot).NotTo(BeNil())
+		Expect(*container.SecurityContext.RunAsNonRoot).To(BeTrue())
 		Expect(container.SecurityContext.ReadOnlyRootFilesystem).NotTo(BeNil())
 		Expect(*container.SecurityContext.ReadOnlyRootFilesystem).To(BeTrue())
 		Expect(container.SecurityContext.AllowPrivilegeEscalation).NotTo(BeNil())
 		Expect(*container.SecurityContext.AllowPrivilegeEscalation).To(BeFalse())
 		Expect(container.SecurityContext.Capabilities).NotTo(BeNil())
 		Expect(container.SecurityContext.Capabilities.Drop).To(Equal([]corev1.Capability{"ALL"}))
+		Expect(pod.Spec.SecurityContext).NotTo(BeNil())
+		Expect(pod.Spec.SecurityContext.SupplementalGroups).To(Equal([]int64{458}))
 
 		owner := metav1.GetControllerOf(pod)
 		Expect(owner).NotTo(BeNil())

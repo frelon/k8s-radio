@@ -330,9 +330,6 @@ func (r *FT8BeaconReconciler) modulatorPod(beacon *radiov1beta1.FT8Beacon, servi
 		image = ft8BeaconDefaultImage
 	}
 
-	runAsNonRoot := true
-	readOnlyRootFilesystem := true
-	allowPrivilegeEscalation := false
 	automountServiceAccountToken := false
 	terminationGracePeriod := int64(10)
 
@@ -369,14 +366,7 @@ func (r *FT8BeaconReconciler) modulatorPod(beacon *radiov1beta1.FT8Beacon, servi
 							corev1.ResourceMemory: resource.MustParse("512Mi"),
 						},
 					},
-					SecurityContext: &corev1.SecurityContext{
-						RunAsNonRoot:             &runAsNonRoot,
-						ReadOnlyRootFilesystem:   &readOnlyRootFilesystem,
-						AllowPrivilegeEscalation: &allowPrivilegeEscalation,
-						Capabilities: &corev1.Capabilities{
-							Drop: []corev1.Capability{dropAllCapability},
-						},
-					},
+					SecurityContext: nonRootContainerSecurityContext(),
 				},
 			},
 		},

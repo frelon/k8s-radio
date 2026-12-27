@@ -83,6 +83,12 @@ func TestAttachRadioClaim(t *testing.T) {
 	if len(claims) != 1 || claims[0].Name != RadioClaimName || claims[0].Request != RadioClaimName {
 		t.Fatalf("container claims = %#v", claims)
 	}
+	if err := AttachRadioClaim(pod, "receiver", "receiver-claim"); err != nil {
+		t.Fatal(err)
+	}
+	if len(pod.Spec.ResourceClaims) != 1 || len(pod.Spec.Containers[0].Resources.Claims) != 1 {
+		t.Fatal("attaching the same claim twice must be idempotent")
+	}
 	if err := AttachRadioClaim(pod, "missing", "receiver-claim"); err == nil {
 		t.Fatal("expected an error for a missing container")
 	}

@@ -148,14 +148,29 @@ func AttachRadioClaim(pod *corev1.Pod, containerName, templateName string) error
 		return fmt.Errorf("container %q not found", containerName)
 	}
 
-	pod.Spec.ResourceClaims = append(pod.Spec.ResourceClaims, corev1.PodResourceClaim{
-		Name:                      RadioClaimName,
-		ResourceClaimTemplateName: &templateName,
-	})
-	pod.Spec.Containers[containerIndex].Resources.Claims = append(
-		pod.Spec.Containers[containerIndex].Resources.Claims,
-		corev1.ResourceClaim{Name: RadioClaimName, Request: RadioClaimName},
-	)
+	claimFound := false
+	for i := range pod.Spec.ResourceClaims {
+		if pod.Spec.ResourceClaims[i].Name == RadioClaimName {
+			pod.Spec.ResourceClaims[i].ResourceClaimTemplateName = &templateName
+			claimFound = true
+			break
+		}
+	}
+	if !claimFound {
+		pod.Spec.ResourceClaims = append(pod.Spec.ResourceClaims, corev1.PodResourceClaim{
+			Name:                      RadioClaimName,
+			ResourceClaimTemplateName: &templateName,
+		})
+	}
+
+	containerClaims := &pod.Spec.Containers[containerIndex].Resources.Claims
+	for i := range *containerClaims {
+		if (*containerClaims)[i].Name == RadioClaimName {
+			(*containerClaims)[i].Request = RadioClaimName
+			return nil
+		}
+	}
+	*containerClaims = append(*containerClaims, corev1.ResourceClaim{Name: RadioClaimName, Request: RadioClaimName})
 	return nil
 }
 

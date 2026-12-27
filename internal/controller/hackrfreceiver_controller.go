@@ -22,19 +22,19 @@ import (
 	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ref "k8s.io/client-go/tools/reference"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	radiov1beta1 "github.com/frelon/k8s-radio/api/v1beta1"
+	draapi "github.com/frelon/k8s-radio/internal/dra"
 )
 
 const (
@@ -76,27 +76,20 @@ func (r *HackRFReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		return ctrl.Result{}, fmt.Errorf("failed to get HackRFReceiver: %w", err)
 	}
 
-	pod := &corev1.Pod{}
-	if err := r.Get(ctx, req.NamespacedName, pod); err != nil {
-		if !apierrors.IsNotFound(err) {
-			return ctrl.Result{}, fmt.Errorf("failed to get receiver Pod: %w", err)
-		}
-
-		pod, err = r.podForReceiver(receiver)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-
-		logger.Info("Creating receiver Pod", "pod", pod.Name)
-		if err := r.Create(ctx, pod); err != nil {
-			return ctrl.Result{}, fmt.Errorf("failed to create receiver Pod: %w", err)
-		}
+	template, desiredPod, err := r.podForReceiver(receiver)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 
-	if !metav1.IsControlledBy(pod, receiver) {
-		return ctrl.Result{}, fmt.Errorf("receiver Pod %q is not controlled by HackRFReceiver", pod.Name)
+	pod, ready, err := EnsureRadioResources(ctx, r.Client, r.Scheme, receiver, template, desiredPod)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if !ready {
+		return ctrl.Result{Requeue: true}, nil
 	}
 
+	logger.Info("Reconciled receiver Pod", "pod", pod.Name)
 	if err := r.updateStatus(ctx, receiver, pod); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -104,9 +97,9 @@ func (r *HackRFReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	return ctrl.Result{}, nil
 }
 
-func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFReceiver) (*corev1.Pod, error) {
+func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFReceiver) (*resourcev1.ResourceClaimTemplate, *corev1.Pod, error) {
 	if receiver.Spec.Frequency.Sign() <= 0 {
-		return nil, fmt.Errorf("frequency must be greater than zero")
+		return nil, nil, fmt.Errorf("frequency must be greater than zero")
 	}
 
 	sampleRate := hackRFDefaultSampleRate
@@ -114,8 +107,19 @@ func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFR
 		sampleRate = receiver.Spec.SampleRate.Value()
 	}
 	if sampleRate <= 0 {
-		return nil, fmt.Errorf("sample rate must be greater than zero")
+		return nil, nil, fmt.Errorf("sample rate must be greater than zero")
 	}
+
+	frequency := receiver.Spec.Frequency.Value()
+	request, err := draapi.ExactRequest(draapi.DeviceTypeHackRF, draapi.Requirements{
+		Frequency:  &frequency,
+		SampleRate: &sampleRate,
+		Receive:    true,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	template := draapi.NewResourceClaimTemplate(receiver.Name, receiver.Namespace, request)
 
 	listenPort := hackRFDefaultPort
 	var ports []corev1.ContainerPort
@@ -137,20 +141,18 @@ func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFR
 					Image:   image,
 					Command: []string{"/usr/local/bin/hackrf-receiver"},
 					Args: []string{
-						"--frequency", strconv.FormatInt(receiver.Spec.Frequency.Value(), 10),
+						"--frequency", strconv.FormatInt(frequency, 10),
 						"--sample-rate", strconv.FormatInt(sampleRate, 10),
 						"--port", strconv.FormatInt(int64(listenPort), 10),
 					},
-					Ports: ports,
-					Resources: corev1.ResourceRequirements{
-						Limits: corev1.ResourceList{
-							HackRFResourceName: *resource.NewQuantity(1, resource.DecimalSI),
-						},
-					},
+					Ports:           ports,
 					SecurityContext: nonRootContainerSecurityContext(),
 				},
 			},
 		},
+	}
+	if err := draapi.AttachRadioClaim(pod, "receiver", template.Name); err != nil {
+		return nil, nil, err
 	}
 	setSupplementalGroups(pod, r.SupplementalGroups)
 
@@ -162,11 +164,7 @@ func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFR
 		"app.kubernetes.io/managed-by": "k8s-radio",
 	}
 
-	if err := controllerutil.SetControllerReference(receiver, pod, r.Scheme); err != nil {
-		return nil, fmt.Errorf("failed to set receiver Pod owner reference: %w", err)
-	}
-
-	return pod, nil
+	return template, pod, nil
 }
 
 func (r *HackRFReceiverReconciler) updateStatus(ctx context.Context, receiver *radiov1beta1.HackRFReceiver, pod *corev1.Pod) error {

@@ -22,19 +22,18 @@ import (
 	"strconv"
 
 	corev1 "k8s.io/api/core/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ref "k8s.io/client-go/tools/reference"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	radiov1beta1 "github.com/frelon/k8s-radio/api/v1beta1"
+	draapi "github.com/frelon/k8s-radio/internal/dra"
 )
 
 const (
@@ -72,34 +71,26 @@ func (r *RtlSdrReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		return reconcile.Result{}, fmt.Errorf("failed to get seedimage object: %w", err)
 	}
 
-	pod := &corev1.Pod{}
-	if err := r.Get(ctx, req.NamespacedName, pod); err != nil {
-		if !apierrors.IsNotFound(err) {
-			logger.Error(err, "Error getting pod (Not not found), returning.")
-			return reconcile.Result{}, err
-		}
+	template, desiredPod, err := r.podForReceiver(receiver)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
 
+	pod, ready, err := EnsureRadioResources(ctx, r.Client, r.Scheme, receiver, template, desiredPod)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if !ready {
+		return ctrl.Result{Requeue: true}, nil
+	}
+
+	switch pod.Status.Phase {
+	case corev1.PodRunning:
+		receiver.Status.State = radiov1beta1.StateRunning
+	case corev1.PodFailed:
+		receiver.Status.State = radiov1beta1.StateFailed
+	default:
 		receiver.Status.State = radiov1beta1.StateWaiting
-
-		logger.Info("Pod not found, creating it...")
-
-		// createPod fills the Pod object with the API server response, so it
-		// can be referenced in the status without reading from the cache.
-		err = r.createPod(ctx, receiver, pod)
-		if err != nil {
-			return reconcile.Result{}, err
-		}
-	} else {
-		// Already running, update state based on pod Phase
-		switch pod.Status.Phase {
-		case corev1.PodRunning:
-			receiver.Status.State = radiov1beta1.StateRunning
-		case corev1.PodFailed:
-			receiver.Status.State = radiov1beta1.StateFailed
-		default:
-			// A Pending Pod is created but not streaming yet.
-			receiver.Status.State = radiov1beta1.StateWaiting
-		}
 	}
 
 	podRef, err := ref.GetReference(r.Scheme, pod)
@@ -119,11 +110,20 @@ func (r *RtlSdrReceiverReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	return reconcile.Result{}, nil
 }
 
-func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radiov1beta1.RtlSdrReceiver, pod *corev1.Pod) error {
+func (r *RtlSdrReceiverReconciler) podForReceiver(receiver *radiov1beta1.RtlSdrReceiver) (*resourcev1.ResourceClaimTemplate, *corev1.Pod, error) {
 	args := []string{"-a", "0.0.0.0"}
+	requirements := draapi.Requirements{Receive: true}
 	if receiver.Spec.Frequency != nil {
-		args = append(args, "-f", strconv.FormatInt(receiver.Spec.Frequency.Value(), 10))
+		frequency := receiver.Spec.Frequency.Value()
+		args = append(args, "-f", strconv.FormatInt(frequency, 10))
+		requirements.Frequency = &frequency
 	}
+
+	request, err := draapi.ExactRequest(draapi.DeviceTypeRtlSdr, requirements)
+	if err != nil {
+		return nil, nil, err
+	}
+	template := draapi.NewResourceClaimTemplate(receiver.Name, receiver.Namespace, request)
 
 	listenPort := 1234
 	ports := []corev1.ContainerPort{}
@@ -139,38 +139,28 @@ func (r *RtlSdrReceiverReconciler) createPod(ctx context.Context, receiver *radi
 		image = RtlSdrDefaultImage
 	}
 
-	pod.Name = receiver.Name
-	pod.Namespace = receiver.Namespace
-	pod.Spec = corev1.PodSpec{
-		Containers: []corev1.Container{
-			{
-				Name:    "receiver",
-				Image:   image,
-				Command: []string{"/bin/rtl_tcp"},
-				Args:    args,
-				Ports:   ports,
-				Resources: corev1.ResourceRequirements{
-					Limits: corev1.ResourceList{
-						RtlSdrResourceName: *resource.NewQuantity(1, resource.DecimalSI),
-					},
+	pod := &corev1.Pod{
+		Spec: corev1.PodSpec{
+			Containers: []corev1.Container{
+				{
+					Name:            "receiver",
+					Image:           image,
+					Command:         []string{"/bin/rtl_tcp"},
+					Args:            args,
+					Ports:           ports,
+					SecurityContext: nonRootContainerSecurityContext(),
 				},
-				SecurityContext: nonRootContainerSecurityContext(),
 			},
 		},
 	}
+	if err := draapi.AttachRadioClaim(pod, "receiver", template.Name); err != nil {
+		return nil, nil, err
+	}
 	setSupplementalGroups(pod, r.SupplementalGroups)
 
-	if err := controllerutil.SetControllerReference(receiver, pod, r.Scheme); err != nil {
-		meta.SetStatusCondition(&receiver.Status.Conditions, metav1.Condition{
-			Type:    radiov1beta1.ReadyCondition,
-			Status:  metav1.ConditionFalse,
-			Reason:  radiov1beta1.PodFailedReason,
-			Message: err.Error(),
-		})
-		return err
-	}
-
-	return r.Create(ctx, pod)
+	pod.Name = receiver.Name
+	pod.Namespace = receiver.Namespace
+	return template, pod, nil
 }
 
 var (
@@ -202,5 +192,6 @@ func (r *RtlSdrReceiverReconciler) SetupWithManager(ctx context.Context, mgr ctr
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&radiov1beta1.RtlSdrReceiver{}).
 		Owns(&corev1.Pod{}).
+		Owns(&resourcev1.ResourceClaimTemplate{}).
 		Complete(r)
 }

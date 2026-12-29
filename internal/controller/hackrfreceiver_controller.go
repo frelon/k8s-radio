@@ -142,9 +142,9 @@ func (r *HackRFReceiverReconciler) podForReceiver(receiver *radiov1beta1.HackRFR
 					Image:   image,
 					Command: []string{"/usr/local/bin/hackrf-receiver"},
 					Args: []string{
-						"--frequency", strconv.FormatInt(frequency, 10),
-						"--sample-rate", strconv.FormatInt(sampleRate, 10),
-						"--port", strconv.FormatInt(int64(listenPort), 10),
+						radioFrequencyFlag, strconv.FormatInt(frequency, 10),
+						radioSampleRateFlag, strconv.FormatInt(sampleRate, 10),
+						radioPortFlag, strconv.FormatInt(int64(listenPort), 10),
 					},
 					Ports:           ports,
 					SecurityContext: nonRootContainerSecurityContext(),

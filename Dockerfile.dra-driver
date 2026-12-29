@@ -12,7 +12,7 @@ COPY cmd/dra-driver/ cmd/dra-driver/
 COPY internal/ internal/
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o dra-driver ./cmd/dra-driver
 
-FROM gcr.io/distroless/static@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
+FROM gcr.io/distroless/static:nonroot
 WORKDIR /
 COPY --from=builder /workspace/dra-driver .
 ENTRYPOINT ["/dra-driver"]

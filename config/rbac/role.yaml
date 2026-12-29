@@ -31,6 +31,7 @@ rules:
   - hackrfreceivers
   - hackrftransmitters
   - rtlsdrreceivers
+  - sstvbeacons
   - sweeps
   verbs:
   - create
@@ -48,6 +49,7 @@ rules:
   - hackrfreceivers/finalizers
   - hackrftransmitters/finalizers
   - rtlsdrreceivers/finalizers
+  - sstvbeacons/finalizers
   - sweeps/finalizers
   verbs:
   - update
@@ -59,6 +61,7 @@ rules:
   - hackrfreceivers/status
   - hackrftransmitters/status
   - rtlsdrreceivers/status
+  - sstvbeacons/status
   - sweeps/status
   verbs:
   - get

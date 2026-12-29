@@ -1,0 +1,17 @@
+# Build the SSTV modulator binary
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
+ARG TARGETOS
+ARG TARGETARCH
+
+WORKDIR /workspace
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd/sstvbeacon/ cmd/sstvbeacon/
+COPY internal/sstv/ internal/sstv/
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -a -o /sstv-transmitter ./cmd/sstvbeacon
+
+FROM gcr.io/distroless/static:nonroot
+COPY --from=builder /sstv-transmitter /usr/local/bin/sstv-transmitter
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/sstv-transmitter"]

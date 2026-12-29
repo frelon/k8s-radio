@@ -104,12 +104,12 @@ spec:
                         properties:
                           claimName:
                             description: ClaimName is the name of the PersistentVolumeClaim
-                              holding the samples.
+                              holding the file.
                             type: string
                           path:
-                            description: Path is the path of the IQ sample file relative
-                              to the volume root.
-                            example: samples/cw.iq
+                            description: Path is the path of the file relative to
+                              the volume root.
+                            example: samples/image.png
                             minLength: 1
                             type: string
                         required:

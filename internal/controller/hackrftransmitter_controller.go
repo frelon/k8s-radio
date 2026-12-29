@@ -151,8 +151,8 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 
 	var transmitterArgs []string
 	commonArgs := []string{
-		"--frequency", strconv.FormatInt(frequency, 10),
-		"--sample-rate", strconv.FormatInt(sampleRate, 10),
+		radioFrequencyFlag, strconv.FormatInt(frequency, 10),
+		radioSampleRateFlag, strconv.FormatInt(sampleRate, 10),
 		txGainFlag, strconv.FormatInt(txGain, 10),
 	}
 
@@ -164,7 +164,7 @@ func (r *HackRFTransmitterReconciler) podForTransmitter(transmitter *radiov1beta
 			port = transmitter.Spec.Source.Stream.ContainerPort.ContainerPort
 		}
 
-		pod.Spec.Containers[0].Args = append(commonArgs, "--port", strconv.FormatInt(int64(port), 10))
+		pod.Spec.Containers[0].Args = append(commonArgs, radioPortFlag, strconv.FormatInt(int64(port), 10))
 	case transmitter.Spec.Source.File != nil:
 		volume, mount, err := r.fileSourceVolumes(transmitter)
 		if err != nil {

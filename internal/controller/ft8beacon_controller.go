@@ -35,9 +35,9 @@ const (
 	ft8BeaconConfigAnnotation      = "ft8beacon.frelon.se/config-hash"
 	ft8BeaconRequeueAfter          = 5 * time.Second
 	ft8BeaconRecreateAfter         = time.Second
-	ft8FrequencyFlag               = "--frequency"
-	ft8SampleRateFlag              = "--sample-rate"
-	ft8PortFlag                    = "--port"
+	ft8FrequencyFlag               = radioFrequencyFlag
+	ft8SampleRateFlag              = radioSampleRateFlag
+	ft8PortFlag                    = radioPortFlag
 
 	ft8BeaconResourcesPendingReason = "ResourcesPending"
 	ft8BeaconRunningReason          = "BeaconRunning"
@@ -346,14 +346,14 @@ func (r *FT8BeaconReconciler) modulatorPod(beacon *radiov1beta1.FT8Beacon, servi
 			TerminationGracePeriodSeconds: &terminationGracePeriod,
 			Containers: []corev1.Container{
 				{
-					Name:    "modulator",
+					Name:    modulatorContainerName,
 					Image:   image,
 					Command: []string{"/usr/local/bin/ft8-beacon"},
 					Args: []string{
 						"--message", config.message,
 						ft8SampleRateFlag, strconv.FormatInt(config.sampleRate, 10),
 						"--audio-frequency", strconv.FormatInt(int64(config.audioFrequency), 10),
-						"--host", service.Name + "." + service.Namespace + ".svc",
+						modulatorHostFlag, service.Name + "." + service.Namespace + ".svc",
 						ft8PortFlag, strconv.FormatInt(int64(ft8BeaconStreamPort), 10),
 					},
 					Resources: corev1.ResourceRequirements{
@@ -398,7 +398,7 @@ func (r *FT8BeaconReconciler) updateStatus(ctx context.Context, beacon *radiov1b
 		Status:             metav1.ConditionFalse,
 		ObservedGeneration: beacon.Generation,
 		Reason:             ft8BeaconResourcesPendingReason,
-		Message:            "Waiting for transmitter and modulator Pods to run",
+		Message:            beaconResourcesPendingMessage,
 	}
 
 	switch {
@@ -409,7 +409,7 @@ func (r *FT8BeaconReconciler) updateStatus(ctx context.Context, beacon *radiov1b
 	case modulator.Status.Phase == corev1.PodSucceeded:
 		state = radiov1beta1.FT8BeaconStateFailed
 		condition.Reason = radiov1beta1.PodFailedReason
-		condition.Message = "Modulator Pod completed unexpectedly"
+		condition.Message = beaconModulatorCompletedMessage
 	case transmitter.Status.State == radiov1beta1.HackRFTransmitterStateRunning && modulator.Status.Phase == corev1.PodRunning:
 		state = radiov1beta1.FT8BeaconStateRunning
 		condition.Status = metav1.ConditionTrue

@@ -37,9 +37,9 @@ const (
 	cwBeaconConfigAnnotation       = "cwbeacon.frelon.se/config-hash"
 	cwBeaconRequeueAfter           = 5 * time.Second
 	cwBeaconRecreateAfter          = time.Second
-	cwFrequencyFlag                = "--frequency"
-	cwSampleRateFlag               = "--sample-rate"
-	cwPortFlag                     = "--port"
+	cwFrequencyFlag                = radioFrequencyFlag
+	cwSampleRateFlag               = radioSampleRateFlag
+	cwPortFlag                     = radioPortFlag
 	cwBeaconResourcesPendingReason = "ResourcesPending"
 	cwBeaconRunningReason          = "BeaconRunning"
 )
@@ -324,7 +324,7 @@ func (r *CWBeaconReconciler) modulatorPod(beacon *radiov1beta1.CWBeacon, service
 			TerminationGracePeriodSeconds: &terminationGracePeriod,
 			Containers: []corev1.Container{
 				{
-					Name:    "modulator",
+					Name:    modulatorContainerName,
 					Image:   image,
 					Command: []string{"/usr/local/bin/cw-beacon"},
 					Args: []string{
@@ -332,7 +332,7 @@ func (r *CWBeaconReconciler) modulatorPod(beacon *radiov1beta1.CWBeacon, service
 						cwSampleRateFlag, strconv.FormatInt(config.sampleRate, 10),
 						"--audio-frequency", strconv.FormatInt(int64(config.audioFrequency), 10),
 						"--words-per-minute", strconv.FormatInt(int64(config.wordsPerMinute), 10),
-						"--host", service.Name + "." + service.Namespace + ".svc",
+						modulatorHostFlag, service.Name + "." + service.Namespace + ".svc",
 						cwPortFlag, strconv.FormatInt(int64(cwBeaconStreamPort), 10),
 					},
 					Resources: corev1.ResourceRequirements{
@@ -369,7 +369,7 @@ func (r *CWBeaconReconciler) updateStatus(ctx context.Context, beacon *radiov1be
 		Status:             metav1.ConditionFalse,
 		ObservedGeneration: beacon.Generation,
 		Reason:             cwBeaconResourcesPendingReason,
-		Message:            "Waiting for transmitter and modulator Pods to run",
+		Message:            beaconResourcesPendingMessage,
 	}
 
 	switch {
@@ -380,7 +380,7 @@ func (r *CWBeaconReconciler) updateStatus(ctx context.Context, beacon *radiov1be
 	case modulator.Status.Phase == corev1.PodSucceeded:
 		state = radiov1beta1.CWBeaconStateFailed
 		condition.Reason = radiov1beta1.PodFailedReason
-		condition.Message = "Modulator Pod completed unexpectedly"
+		condition.Message = beaconModulatorCompletedMessage
 	case transmitter.Status.State == radiov1beta1.HackRFTransmitterStateRunning && modulator.Status.Phase == corev1.PodRunning:
 		state = radiov1beta1.CWBeaconStateRunning
 		condition.Status = metav1.ConditionTrue

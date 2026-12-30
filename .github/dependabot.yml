@@ -21,3 +21,14 @@ updates:
       actions-deps:
         patterns:
           - "*"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - dependencies
+    groups:
+      actions-deps:
+        patterns:
+          - "*"

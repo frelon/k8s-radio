@@ -218,6 +218,9 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	cd config/dra && $(KUSTOMIZE) edit set image dra-driver=${DRA_IMG}
 	$(KUSTOMIZE) build config/all | $(KUBECTL) apply -f -
+
+.PHONY: deploy-samples
+deploy-samples: manifests kustomize ## Deploy samples to the K8s cluster specified in ~/.kube/config.
 	# Wait for the manager (webhook server) before creating resources that
 	# pass through the admission webhooks.
 	$(KUBECTL) wait --for=condition=Available deployment/k8s-radio-controller-manager -n k8s-radio-system --timeout=120s

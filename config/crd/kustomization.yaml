@@ -8,6 +8,7 @@ resources:
 - bases/radio.frelon.se_sweeps.yaml
 - bases/radio.frelon.se_ft8beacons.yaml
 - bases/radio.frelon.se_cwbeacons.yaml
+- bases/radio.frelon.se_sstvbeacons.yaml
 #+kubebuilder:scaffold:crdkustomizeresource
 
 patches:

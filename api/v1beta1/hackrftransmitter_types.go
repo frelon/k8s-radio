@@ -88,17 +88,16 @@ type FileSource struct {
 	Repeat bool `json:"repeat,omitempty"`
 }
 
-// PersistentVolumeClaimFileSource references an IQ sample file in a
-// PersistentVolumeClaim.
+// PersistentVolumeClaimFileSource references a file in a PersistentVolumeClaim.
 type PersistentVolumeClaimFileSource struct {
-	// ClaimName is the name of the PersistentVolumeClaim holding the samples.
+	// ClaimName is the name of the PersistentVolumeClaim holding the file.
 	// +kubebuilder:validation:Required
 	ClaimName string `json:"claimName"`
 
-	// Path is the path of the IQ sample file relative to the volume root.
+	// Path is the path of the file relative to the volume root.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:example="samples/cw.iq"
+	// +kubebuilder:example="samples/image.png"
 	Path string `json:"path"`
 }
 

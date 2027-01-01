@@ -1,0 +1,10 @@
+resources:
+- radio_v1beta1_sstvbeacon.yaml
+
+configMapGenerator:
+- name: sstv-image-1
+  files:
+  - sstv-beacon-test.jpeg
+
+generatorOptions: 
+  disableNameSuffixHash: true

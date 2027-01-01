@@ -1,0 +1,18 @@
+# Example only: create the referenced PVC and image before applying this file.
+# Transmitting requires authorization and a suitable antenna or dummy load.
+apiVersion: radio.frelon.se/v1beta1
+kind: SSTVBeacon
+metadata:
+  labels:
+    app.kubernetes.io/name: k8s-radio
+    app.kubernetes.io/managed-by: kustomize
+  name: sstvbeacon-sample
+spec:
+  frequency: "144M"
+  sampleRate: "2M"
+  txGain: "0"
+  mode: martin-m1
+  image:
+    persistentVolumeClaim:
+      claimName: sstv-images
+      path: picture.png

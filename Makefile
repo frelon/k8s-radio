@@ -6,6 +6,7 @@ RTLSDR_IMG ?= rtl-sdr:dev
 HACKRF_IMG ?= hackrf:dev
 FT8BEACON_IMG ?= ft8beacon:dev
 CWBEACON_IMG ?= cwbeacon:dev
+SSTVBEACON_IMG ?= sstvbeacon:dev
 YEAR ?= $(shell date +%Y)
 
 KIND_NAME ?= kind-radio
@@ -153,6 +154,7 @@ docker-build: ## Build docker image with the manager.
 	$(CONTAINER_TOOL) build --load -t ${HACKRF_IMG} -f Dockerfile.hackrf .
 	$(CONTAINER_TOOL) build --load -t ${FT8BEACON_IMG} -f Dockerfile.ft8beacon .
 	$(CONTAINER_TOOL) build --load -t ${CWBEACON_IMG} -f Dockerfile.cwbeacon .
+	$(CONTAINER_TOOL) build --load -t ${SSTVBEACON_IMG} -f Dockerfile.sstvbeacon .
 
 .PHONY: docker-push
 docker-push: ## Push docker image with the manager.
@@ -162,6 +164,7 @@ docker-push: ## Push docker image with the manager.
 	$(CONTAINER_TOOL) push ${HACKRF_IMG}
 	$(CONTAINER_TOOL) push ${FT8BEACON_IMG}
 	$(CONTAINER_TOOL) push ${CWBEACON_IMG}
+	$(CONTAINER_TOOL) push ${SSTVBEACON_IMG}
 
 # PLATFORMS defines the target platforms for the manager image be built to provide support to multiple
 # architectures. (i.e. make docker-buildx IMG=myregistry/mypoperator:0.0.1). To use this option you need to:
@@ -180,6 +183,7 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${HACKRF_IMG} -f Dockerfile.hackrf .
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${FT8BEACON_IMG} -f Dockerfile.ft8beacon .
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${CWBEACON_IMG} -f Dockerfile.cwbeacon .
+	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${SSTVBEACON_IMG} -f Dockerfile.sstvbeacon .
 	- $(CONTAINER_TOOL) buildx rm project-v3-builder
 
 ##@ Deployment
@@ -208,6 +212,7 @@ cluster-load: docker-build ## Load images into kind cluster.
 	$(KIND) load docker-image ${HACKRF_IMG} --name=$(KIND_NAME)
 	$(KIND) load docker-image ${FT8BEACON_IMG} --name=$(KIND_NAME)
 	$(KIND) load docker-image ${CWBEACON_IMG} --name=$(KIND_NAME)
+	$(KIND) load docker-image ${SSTVBEACON_IMG} --name=$(KIND_NAME)
 
 .PHONY: deploy
 deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
@@ -215,6 +220,7 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 	@echo "HACKRF_IMG=${HACKRF_IMG}" >> config/manager/.env
 	@echo "FT8BEACON_IMG=${FT8BEACON_IMG}" >> config/manager/.env
 	@echo "CWBEACON_IMG=${CWBEACON_IMG}" >> config/manager/.env
+	@echo "SSTVBEACON_IMG=${SSTVBEACON_IMG}" >> config/manager/.env
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	cd config/dra && $(KUSTOMIZE) edit set image dra-driver=${DRA_IMG}
 	$(KUSTOMIZE) build config/all | $(KUBECTL) apply -f -
@@ -228,8 +234,11 @@ deploy-samples: manifests kustomize ## Deploy samples to the K8s cluster specifi
 
 .PHONY: undeploy
 undeploy: ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
-	$(KUSTOMIZE) build config/samples | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
 	$(KUSTOMIZE) build config/all | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
+
+.PHONY: undeploy-samples
+undeploy-samples: ## Undeploy samples from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
+	$(KUSTOMIZE) build config/samples | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
 
 CERT_MANAGER_URL = https://github.com/cert-manager/cert-manager/releases/download/v1.18.2/cert-manager.yaml
 

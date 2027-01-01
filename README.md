@@ -165,6 +165,30 @@ spec:
 
 The beacon owns the child transmitter, stream Service, and modulator Pod. The modulator uses the in-repo `internal/cw` package for Morse encoding, timing, and IQ modulation; no external CW encoder is required.
 
+## SSTV beacon
+
+An `SSTVBeacon` decodes a JPEG or PNG image and continuously transmits it using the Martin M1 SSTV mode. A dedicated modulator Pod generates signed 8-bit I/Q samples and streams them to a child `HackRFTransmitter`; the child owns the exclusive DRA claim. The image is read again for each frame, so replacing the file in the mounted volume is picked up on a subsequent frame.
+
+```yml
+apiVersion: radio.frelon.se/v1beta1
+kind: SSTVBeacon
+metadata:
+  name: sstv-sample
+spec:
+  frequency: "144M"
+  sampleRate: "2M"
+  txGain: "0"
+  mode: martin-m1
+  image:
+    persistentVolumeClaim:
+      claimName: sstv-images
+      path: picture.png
+```
+
+`frequency` is the HackRF center frequency, `sampleRate` defaults to 2 MHz (2–20 MHz is supported), and `txGain` defaults to 0 dB. Exactly one of `image.configMap` or `image.persistentVolumeClaim` must be set. The image path must be relative to the volume root. SSTV's standard audio tones are generated as complex baseband offsets from `frequency`; no separate audio-frequency field is required. Set `SSTVBEACON_IMG` to override the default `sstvbeacon:dev` modulator image.
+
+The SSTV sample in `config/samples/` is intentionally not included in the default sample kustomization. Create the referenced PVC and image before applying it explicitly. Transmitting on radio frequencies is regulated: you are responsible for authorization, frequency, power, and using a suitable antenna or dummy load.
+
 A sample `Sweep` scans a HackRF One across the FM broadcast band at 100 kHz resolution for
 five minutes and prints a CSV spectrum line for every tuned band to the container logs. The
 controller claims one HackRF device through DRA, so sweeping holds the radio exclusively.

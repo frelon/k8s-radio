@@ -6,3 +6,5 @@ images:
 - name: dra-driver
   newName: dra-driver
   newTag: dev
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization

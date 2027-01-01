@@ -121,6 +121,9 @@ var _ = BeforeSuite(func() {
 	err = SetupCWBeaconWebhookWithManager(mgr)
 	Expect(err).NotTo(HaveOccurred())
 
+	err = SetupSSTVBeaconWebhookWithManager(mgr)
+	Expect(err).NotTo(HaveOccurred())
+
 	// +kubebuilder:scaffold:webhook
 
 	go func() {
